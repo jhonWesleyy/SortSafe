@@ -3,6 +3,8 @@ name = "organizador-arquivos"
 version = "0.1.0"
 description = "CLI para organizar arquivos por tipo e data"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = []
 

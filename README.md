@@ -30,3 +30,7 @@ uv run pytest
 uv run ruff check .
 uv run pyright
 ```
+
+## Licença
+
+Distribuído sob a licença MIT. Veja [LICENSE](LICENSE).
