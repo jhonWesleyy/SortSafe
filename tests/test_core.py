@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from organizador_arquivos import core
 from organizador_arquivos.core import (
     Mode,
     OrganizerError,
@@ -127,3 +128,106 @@ def test_move_copy_fallback_refuses_existing_target(
         move_without_overwrite(src, dst)
     assert src.read_text() == "new"
     assert dst.read_text() == "old"
+
+
+def test_dry_run_predicts_collisions_within_batch(tmp_path: Path) -> None:
+    source, destination = tmp_path / "source", tmp_path / "destination"
+    source.mkdir()
+    existing = destination / "Documentos" / "report.txt"
+    existing.parent.mkdir(parents=True)
+    existing.write_text("old")
+    (source / "report.txt").write_text("new")
+    (source / "report (1).txt").write_text("other")
+    organize(OrganizerOptions(source, destination, Mode.TYPE, True), progress=False)
+    log = (destination / "organizador.log").read_text(encoding="utf-8")
+    assert f"{source / 'report (1).txt'} -> {existing.parent / 'report (1).txt'}" in log
+    assert f"{source / 'report.txt'} -> {existing.parent / 'report (2).txt'}" in log
+
+
+def _source_with(tmp_path: Path, *names: str) -> tuple[Path, Path]:
+    source, destination = tmp_path / "source", tmp_path / "destination"
+    source.mkdir()
+    for name in names:
+        (source / name).write_text(name)
+    return source, destination
+
+
+def _fail_on_bad(monkeypatch: pytest.MonkeyPatch) -> None:
+    original = core.move_without_overwrite
+
+    def fake(source: Path, target: Path) -> None:
+        if source.name == "bad.txt":
+            raise PermissionError("sem permissão")
+        original(source, target)
+
+    monkeypatch.setattr(core, "move_without_overwrite", fake)
+
+
+def test_file_failure_is_counted_without_stopping_batch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source, destination = _source_with(tmp_path, "a.txt", "bad.txt", "c.txt")
+    _fail_on_bad(monkeypatch)
+    result = organize(OrganizerOptions(source, destination, Mode.TYPE), progress=False)
+    assert (result.total, result.moved, result.failed) == (3, 2, 1)
+    assert (source / "bad.txt").exists()
+    assert "Falha ao processar" in (destination / "organizador.log").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("name", "category"),
+    [("data.xyz", "Outros"), ("semextensao", "Outros"), ("FOTO.PNG", "Imagens")],
+)
+def test_category_by_extension(tmp_path: Path, name: str, category: str) -> None:
+    source, destination = _source_with(tmp_path, name)
+    organize(OrganizerOptions(source, destination, Mode.TYPE), progress=False)
+    assert (destination / category / name).exists()
+
+
+def test_subfolders_are_left_untouched(tmp_path: Path) -> None:
+    source, destination = _source_with(tmp_path, "a.txt")
+    nested = source / "sub" / "inner.txt"
+    nested.parent.mkdir()
+    nested.write_text("x")
+    result = organize(OrganizerOptions(source, destination, Mode.TYPE), progress=False)
+    assert result.total == 1
+    assert nested.exists()
+
+
+def test_empty_source(tmp_path: Path) -> None:
+    source, destination = _source_with(tmp_path)
+    result = organize(OrganizerOptions(source, destination, Mode.HYBRID), progress=False)
+    assert result == core.RunSummary(total=0, moved=0, skipped=0, failed=0)
+    assert (destination / "organizador.log").exists()
+
+
+def test_dry_run_creates_no_category_folders(tmp_path: Path) -> None:
+    source, destination = _source_with(tmp_path, "a.txt", "b.png")
+    organize(OrganizerOptions(source, destination, Mode.HYBRID, True), progress=False)
+    assert [p.name for p in destination.iterdir()] == ["organizador.log"]
+
+
+def test_rejects_missing_source(tmp_path: Path) -> None:
+    with pytest.raises(OrganizerError, match="não existe"):
+        validate_paths(tmp_path / "nada", tmp_path / "destination")
+
+
+def test_rejects_source_that_is_a_file(tmp_path: Path) -> None:
+    file = tmp_path / "file.txt"
+    file.write_text("x")
+    with pytest.raises(OrganizerError, match="não é uma pasta"):
+        validate_paths(file, tmp_path / "destination")
+
+
+def test_rejects_same_source_and_destination(tmp_path: Path) -> None:
+    with pytest.raises(OrganizerError, match="mesma pasta"):
+        validate_paths(tmp_path, tmp_path)
+
+
+def test_rejects_destination_that_is_a_file(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    file = tmp_path / "file.txt"
+    file.write_text("x")
+    with pytest.raises(OrganizerError, match="existe, mas não é uma pasta"):
+        validate_paths(source, file)

@@ -115,8 +115,12 @@ def _candidate_paths(path: Path) -> Iterator[Path]:
         index += 1
 
 
-def _collision_safe_path(path: Path) -> Path:
-    return next(candidate for candidate in _candidate_paths(path) if not candidate.exists())
+def _collision_safe_path(path: Path, reserved: set[Path]) -> Path:
+    return next(
+        candidate
+        for candidate in _candidate_paths(path)
+        if candidate not in reserved and not candidate.exists()
+    )
 
 
 def _copy_exclusive(source: Path, target: Path) -> None:
@@ -184,6 +188,8 @@ def organize(options: OrganizerOptions, *, progress: bool = True) -> RunSummary:
     )
     total = len(files)
     moved = skipped = failed = 0
+    # Alvos já previstos no dry-run, já que nada é movido e exists() não os enxerga.
+    simulated: set[Path] = set()
     logger.info(
         "Início: origem=%s destino=%s modo=%s dry_run=%s",
         source,
@@ -196,7 +202,9 @@ def organize(options: OrganizerOptions, *, progress: bool = True) -> RunSummary:
             try:
                 target = _target_for(item, destination, options.mode)
                 if options.dry_run:
-                    logger.info("SIMULAÇÃO %s -> %s", item, _collision_safe_path(target))
+                    target = _collision_safe_path(target, simulated)
+                    simulated.add(target)
+                    logger.info("SIMULAÇÃO %s -> %s", item, target)
                     skipped += 1
                 else:
                     target.parent.mkdir(parents=True, exist_ok=True)

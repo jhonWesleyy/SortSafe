@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from organizador_arquivos import core
 from organizador_arquivos.cli import main
 
 
@@ -43,3 +44,41 @@ def test_cancelled_prompt_exits_cleanly(
     monkeypatch.setattr("builtins.input", _raise_eof)
     assert main() == 130
     assert "Operação cancelada." in capsys.readouterr().err
+
+
+def test_progress_bar_is_hidden_when_output_is_not_a_terminal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source, destination = tmp_path / "source", tmp_path / "destination"
+    source.mkdir()
+    (source / "a.txt").write_text("a")
+    argv = ["organizador", "--origem", str(source), "--destino", str(destination)]
+    monkeypatch.setattr(sys, "argv", argv)
+    assert main() == 0
+    assert "[" not in capsys.readouterr().out
+
+
+def test_validation_error_exits_with_code_2(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv = ["organizador", "--origem", str(tmp_path / "nada"), "--destino", str(tmp_path / "d")]
+    monkeypatch.setattr(sys, "argv", argv)
+    assert main() == 2
+    assert "Erro: A origem não existe" in capsys.readouterr().err
+
+
+def test_file_failure_exits_with_code_1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source, destination = tmp_path / "source", tmp_path / "destination"
+    source.mkdir()
+    (source / "bad.txt").write_text("x")
+
+    def fail(_source: Path, _target: Path) -> None:
+        raise PermissionError("sem permissão")
+
+    monkeypatch.setattr(core, "move_without_overwrite", fail)
+    argv = ["organizador", "--origem", str(source), "--destino", str(destination)]
+    monkeypatch.setattr(sys, "argv", argv)
+    assert main() == 1
+    assert "1 arquivos, 0 movidos, 1 falhas." in capsys.readouterr().out

@@ -41,6 +41,7 @@ def main() -> int:
         destination = args.destino or _ask_path("Pasta de destino")
         summary = organize(
             OrganizerOptions(source, destination, Mode(args.modo), args.dry_run),
+            progress=sys.stdout.isatty(),
         )
     except (EOFError, KeyboardInterrupt):
         print("\nOperação cancelada.", file=sys.stderr)
