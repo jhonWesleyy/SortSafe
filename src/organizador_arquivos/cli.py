@@ -37,11 +37,11 @@ def main() -> int:
     except (OrganizerError, OSError) as exc:
         print(f"Erro: {exc}")
         return 2
-    action = "simulados" if args.dry_run else "movidos"
-    print(
-        f"Concluído: {summary.total} arquivos, {summary.moved} {action}, "
-        f"{summary.failed} falhas."
-    )
+    if args.dry_run:
+        action, count = "simulados", summary.skipped
+    else:
+        action, count = "movidos", summary.moved
+    print(f"Concluído: {summary.total} arquivos, {count} {action}, {summary.failed} falhas.")
     print(f"Log: {destination.expanduser().resolve() / 'organizador.log'}")
     return 1 if summary.failed else 0
 
