@@ -1,3 +1,5 @@
+import errno
+import os
 from datetime import datetime
 from pathlib import Path
 
@@ -7,6 +9,7 @@ from organizador_arquivos.core import (
     Mode,
     OrganizerError,
     OrganizerOptions,
+    move_without_overwrite,
     organize,
     validate_paths,
 )
@@ -15,8 +18,6 @@ from organizador_arquivos.core import (
 def _set_mtime(path: Path, year: int, month: int) -> None:
     timestamp = datetime(year, month, 15).timestamp()
     path.touch()
-    import os
-
     os.utime(path, (timestamp, timestamp))
 
 
@@ -67,3 +68,62 @@ def test_rejects_destination_inside_source(tmp_path: Path) -> None:
     source.mkdir()
     with pytest.raises(OrganizerError, match="dentro"):
         validate_paths(source, source / "nested")
+
+
+def test_hidden_files_are_ignored(tmp_path: Path) -> None:
+    source, destination = tmp_path / "source", tmp_path / "destination"
+    source.mkdir()
+    (source / ".DS_Store").write_text("x")
+    (source / "notes.txt").write_text("hello")
+    result = organize(OrganizerOptions(source, destination, Mode.TYPE), progress=False)
+    assert result.total == result.moved == 1
+    assert (source / ".DS_Store").exists()
+    assert not (destination / "Outros").exists()
+
+
+def test_symlink_is_moved_as_link(tmp_path: Path) -> None:
+    source, destination = tmp_path / "source", tmp_path / "destination"
+    source.mkdir()
+    real = tmp_path / "real.txt"
+    real.write_text("data")
+    (source / "link.txt").symlink_to(real)
+    organize(OrganizerOptions(source, destination, Mode.TYPE), progress=False)
+    moved = destination / "Documentos" / "link.txt"
+    assert moved.is_symlink()
+    assert moved.resolve() == real.resolve()
+
+
+def test_move_refuses_existing_target(tmp_path: Path) -> None:
+    src, dst = tmp_path / "new.txt", tmp_path / "old.txt"
+    src.write_text("new")
+    dst.write_text("old")
+    with pytest.raises(FileExistsError):
+        move_without_overwrite(src, dst)
+    assert src.read_text() == "new"
+    assert dst.read_text() == "old"
+
+
+def _fail_link(*_args: object, **_kwargs: object) -> None:
+    raise OSError(errno.EXDEV, "Cross-device link")
+
+
+def test_move_copies_when_hard_link_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(os, "link", _fail_link)
+    src, dst = tmp_path / "new.txt", tmp_path / "moved.txt"
+    src.write_text("new")
+    move_without_overwrite(src, dst)
+    assert not src.exists()
+    assert dst.read_text() == "new"
+
+
+def test_move_copy_fallback_refuses_existing_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(os, "link", _fail_link)
+    src, dst = tmp_path / "new.txt", tmp_path / "old.txt"
+    src.write_text("new")
+    dst.write_text("old")
+    with pytest.raises(FileExistsError):
+        move_without_overwrite(src, dst)
+    assert src.read_text() == "new"
+    assert dst.read_text() == "old"

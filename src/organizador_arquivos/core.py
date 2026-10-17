@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import logging
+import os
 import shutil
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -105,15 +107,56 @@ def _target_for(path: Path, destination: Path, mode: Mode) -> Path:
     return destination.joinpath(*parts, path.name)
 
 
-def _collision_safe_path(path: Path) -> Path:
-    if not path.exists():
-        return path
+def _candidate_paths(path: Path) -> Iterator[Path]:
+    yield path
     index = 1
     while True:
-        candidate = path.with_name(f"{path.stem} ({index}){path.suffix}")
-        if not candidate.exists():
-            return candidate
+        yield path.with_name(f"{path.stem} ({index}){path.suffix}")
         index += 1
+
+
+def _collision_safe_path(path: Path) -> Path:
+    return next(candidate for candidate in _candidate_paths(path) if not candidate.exists())
+
+
+def _copy_exclusive(source: Path, target: Path) -> None:
+    if source.is_symlink():
+        os.symlink(os.readlink(source), target)
+        return
+    with source.open("rb") as src, target.open("xb") as dst:
+        try:
+            shutil.copyfileobj(src, dst)
+        except BaseException:
+            dst.close()
+            target.unlink()
+            raise
+    shutil.copystat(source, target)
+
+
+def move_without_overwrite(source: Path, target: Path) -> None:
+    """Move sem nunca substituir: levanta FileExistsError se o alvo já existir.
+
+    A criação do alvo é atômica (hard link ou abertura exclusiva), então um arquivo que surja
+    no destino depois da checagem de colisão também é preservado.
+    """
+    try:
+        os.link(source, target, follow_symlinks=False)
+    except FileExistsError:
+        raise
+    except OSError:
+        # Outro sistema de arquivos ou sem suporte a hard links (ex.: exFAT): copia.
+        _copy_exclusive(source, target)
+    source.unlink()
+
+
+def _move_to_free_path(source: Path, target: Path) -> Path:
+    for candidate in _candidate_paths(target):
+        try:
+            move_without_overwrite(source, candidate)
+        except FileExistsError:
+            continue
+        return candidate
+    raise AssertionError("unreachable")
 
 
 def _configure_log(destination: Path) -> tuple[logging.Logger, Path]:
@@ -131,11 +174,14 @@ def _configure_log(destination: Path) -> tuple[logging.Logger, Path]:
 
 
 def organize(options: OrganizerOptions, *, progress: bool = True) -> RunSummary:
-    """Organiza arquivos diretamente dentro da origem; subpastas não são percorridas."""
+    """Organiza arquivos diretamente dentro da origem; subpastas e ocultos não são percorridos."""
     source, destination = validate_paths(options.source, options.destination)
     destination.mkdir(parents=True, exist_ok=True)
     logger, _ = _configure_log(destination)
-    files = sorted((p for p in source.iterdir() if p.is_file()), key=lambda p: p.name.casefold())
+    files = sorted(
+        (p for p in source.iterdir() if p.is_file() and not p.name.startswith(".")),
+        key=lambda p: p.name.casefold(),
+    )
     total = len(files)
     moved = skipped = failed = 0
     logger.info(
@@ -148,13 +194,13 @@ def organize(options: OrganizerOptions, *, progress: bool = True) -> RunSummary:
     try:
         for index, item in enumerate(files, start=1):
             try:
-                target = _collision_safe_path(_target_for(item, destination, options.mode))
+                target = _target_for(item, destination, options.mode)
                 if options.dry_run:
-                    logger.info("SIMULAÇÃO %s -> %s", item, target)
+                    logger.info("SIMULAÇÃO %s -> %s", item, _collision_safe_path(target))
                     skipped += 1
                 else:
                     target.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.move(str(item), str(target))
+                    target = _move_to_free_path(item, target)
                     logger.info("Movido %s -> %s", item, target)
                     moved += 1
             except OSError as exc:

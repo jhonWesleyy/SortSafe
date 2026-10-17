@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
 from organizador_arquivos import __version__
@@ -26,16 +27,26 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _ask_path(label: str) -> Path:
+    answer = input(f"{label}: ").strip()
+    if not answer:
+        raise OrganizerError(f"{label} não informada.")
+    return Path(answer).expanduser()
+
+
 def main() -> int:
     args = _parser().parse_args()
-    source = args.origem or Path(input("Pasta de origem: ").strip()).expanduser()
-    destination = args.destino or Path(input("Pasta de destino: ").strip()).expanduser()
     try:
+        source = args.origem or _ask_path("Pasta de origem")
+        destination = args.destino or _ask_path("Pasta de destino")
         summary = organize(
             OrganizerOptions(source, destination, Mode(args.modo), args.dry_run),
         )
+    except (EOFError, KeyboardInterrupt):
+        print("\nOperação cancelada.", file=sys.stderr)
+        return 130
     except (OrganizerError, OSError) as exc:
-        print(f"Erro: {exc}")
+        print(f"Erro: {exc}", file=sys.stderr)
         return 2
     if args.dry_run:
         action, count = "simulados", summary.skipped
