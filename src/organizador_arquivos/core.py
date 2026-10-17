@@ -1,0 +1,161 @@
+"""Lógica de organização, independente da interface de linha de comando."""
+
+from __future__ import annotations
+
+import logging
+import shutil
+from dataclasses import dataclass
+from datetime import datetime
+from enum import StrEnum
+from pathlib import Path
+
+
+class Mode(StrEnum):
+    TYPE = "tipo"
+    DATE = "data"
+    HYBRID = "hibrido"
+
+
+@dataclass(frozen=True)
+class OrganizerOptions:
+    source: Path
+    destination: Path
+    mode: Mode
+    dry_run: bool = False
+
+
+@dataclass(frozen=True)
+class RunSummary:
+    total: int
+    moved: int
+    skipped: int
+    failed: int
+
+
+EXTENSION_TYPES: dict[str, str] = {
+    ".jpg": "Imagens", ".jpeg": "Imagens", ".png": "Imagens", ".gif": "Imagens",
+    ".webp": "Imagens", ".bmp": "Imagens", ".svg": "Imagens",
+    ".pdf": "Documentos", ".doc": "Documentos", ".docx": "Documentos",
+    ".odt": "Documentos", ".txt": "Documentos", ".rtf": "Documentos",
+    ".xls": "Planilhas", ".xlsx": "Planilhas", ".csv": "Planilhas", ".ods": "Planilhas",
+    ".ppt": "Apresentacoes", ".pptx": "Apresentacoes", ".odp": "Apresentacoes",
+    ".mp4": "Videos", ".mkv": "Videos", ".mov": "Videos", ".avi": "Videos",
+    ".mp3": "Audio", ".wav": "Audio", ".flac": "Audio", ".m4a": "Audio",
+    ".zip": "Compactados", ".rar": "Compactados", ".7z": "Compactados", ".tar": "Compactados",
+}
+
+
+class OrganizerError(ValueError):
+    """Erro de validação dos caminhos ou opções."""
+
+
+def validate_paths(source: Path, destination: Path) -> tuple[Path, Path]:
+    """Valida e normaliza caminhos antes de qualquer operação de arquivo."""
+    source = source.expanduser().resolve()
+    destination = destination.expanduser().resolve()
+    if not source.exists():
+        raise OrganizerError(f"A origem não existe: {source}")
+    if not source.is_dir():
+        raise OrganizerError(f"A origem não é uma pasta: {source}")
+    if source == destination:
+        raise OrganizerError("Origem e destino não podem ser a mesma pasta.")
+    if destination.is_relative_to(source):
+        raise OrganizerError("O destino não pode ficar dentro da pasta de origem.")
+    if destination.exists() and not destination.is_dir():
+        raise OrganizerError(f"O destino existe, mas não é uma pasta: {destination}")
+    return source, destination
+
+
+def _category(path: Path) -> str:
+    return EXTENSION_TYPES.get(path.suffix.lower(), "Outros")
+
+
+def _target_for(path: Path, destination: Path, mode: Mode) -> Path:
+    date = datetime.fromtimestamp(path.stat().st_mtime)
+    parts: tuple[str, ...]
+    if mode is Mode.TYPE:
+        parts = (_category(path),)
+    elif mode is Mode.DATE:
+        parts = (str(date.year), f"{date.month:02d}")
+    else:
+        parts = (_category(path), str(date.year), f"{date.month:02d}")
+    return destination.joinpath(*parts, path.name)
+
+
+def _collision_safe_path(path: Path) -> Path:
+    if not path.exists():
+        return path
+    index = 1
+    while True:
+        candidate = path.with_name(f"{path.stem} ({index}){path.suffix}")
+        if not candidate.exists():
+            return candidate
+        index += 1
+
+
+def _configure_log(destination: Path) -> tuple[logging.Logger, Path]:
+    log_path = destination / "organizador.log"
+    logger = logging.getLogger(f"organizador_arquivos.{destination}")
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+    for handler in logger.handlers[:]:
+        handler.close()
+        logger.removeHandler(handler)
+    handler = logging.FileHandler(log_path, encoding="utf-8")
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    logger.addHandler(handler)
+    return logger, log_path
+
+
+def organize(options: OrganizerOptions, *, progress: bool = True) -> RunSummary:
+    """Organiza arquivos diretamente dentro da origem; subpastas não são percorridas."""
+    source, destination = validate_paths(options.source, options.destination)
+    destination.mkdir(parents=True, exist_ok=True)
+    logger, _ = _configure_log(destination)
+    files = sorted((p for p in source.iterdir() if p.is_file()), key=lambda p: p.name.casefold())
+    total = len(files)
+    moved = skipped = failed = 0
+    logger.info(
+        "Início: origem=%s destino=%s modo=%s dry_run=%s",
+        source,
+        destination,
+        options.mode,
+        options.dry_run,
+    )
+    try:
+        for index, item in enumerate(files, start=1):
+            try:
+                target = _collision_safe_path(_target_for(item, destination, options.mode))
+                if options.dry_run:
+                    logger.info("SIMULAÇÃO %s -> %s", item, target)
+                    skipped += 1
+                else:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.move(str(item), str(target))
+                    logger.info("Movido %s -> %s", item, target)
+                    moved += 1
+            except OSError as exc:
+                logger.exception("Falha ao processar %s: %s", item, exc)
+                failed += 1
+            if progress:
+                _show_progress(index, total)
+    finally:
+        logger.info(
+            "Fim: total=%d movidos=%d simulados=%d falhas=%d",
+            total,
+            moved,
+            skipped,
+            failed,
+        )
+        for handler in logger.handlers[:]:
+            handler.close()
+            logger.removeHandler(handler)
+    return RunSummary(total=total, moved=moved, skipped=skipped, failed=failed)
+
+
+def _show_progress(current: int, total: int, width: int = 30) -> None:
+    fraction = current / total if total else 1.0
+    filled = int(width * fraction)
+    print(f"\r[{('#' * filled) + ('-' * (width - filled))}] {current}/{total}", end="", flush=True)
+    if current == total:
+        print()
