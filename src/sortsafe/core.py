@@ -164,8 +164,8 @@ def _move_to_free_path(source: Path, target: Path) -> Path:
 
 
 def _configure_log(destination: Path) -> tuple[logging.Logger, Path]:
-    log_path = destination / "organizador.log"
-    logger = logging.getLogger(f"organizador_arquivos.{destination}")
+    log_path = destination / "sortsafe.log"
+    logger = logging.getLogger(f"sortsafe.{destination}")
     logger.setLevel(logging.INFO)
     logger.propagate = False
     for handler in logger.handlers[:]:

@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from organizador_arquivos import core
-from organizador_arquivos.core import (
+from sortsafe import core
+from sortsafe.core import (
     Mode,
     OrganizerError,
     OrganizerOptions,
@@ -38,7 +38,7 @@ def test_organizes_by_mode(tmp_path: Path, mode: Mode, expected: Path) -> None:
     result = organize(OrganizerOptions(source, destination, mode), progress=False)
     assert (destination / expected).exists()
     assert result.moved == result.total == 1
-    assert (destination / "organizador.log").exists()
+    assert (destination / "sortsafe.log").exists()
 
 
 def test_dry_run_keeps_source_files(tmp_path: Path) -> None:
@@ -139,7 +139,7 @@ def test_dry_run_predicts_collisions_within_batch(tmp_path: Path) -> None:
     (source / "report.txt").write_text("new")
     (source / "report (1).txt").write_text("other")
     organize(OrganizerOptions(source, destination, Mode.TYPE, True), progress=False)
-    log = (destination / "organizador.log").read_text(encoding="utf-8")
+    log = (destination / "sortsafe.log").read_text(encoding="utf-8")
     assert f"{source / 'report (1).txt'} -> {existing.parent / 'report (1).txt'}" in log
     assert f"{source / 'report.txt'} -> {existing.parent / 'report (2).txt'}" in log
 
@@ -171,7 +171,7 @@ def test_file_failure_is_counted_without_stopping_batch(
     result = organize(OrganizerOptions(source, destination, Mode.TYPE), progress=False)
     assert (result.total, result.moved, result.failed) == (3, 2, 1)
     assert (source / "bad.txt").exists()
-    assert "Falha ao processar" in (destination / "organizador.log").read_text(encoding="utf-8")
+    assert "Falha ao processar" in (destination / "sortsafe.log").read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize(
@@ -198,13 +198,13 @@ def test_empty_source(tmp_path: Path) -> None:
     source, destination = _source_with(tmp_path)
     result = organize(OrganizerOptions(source, destination, Mode.HYBRID), progress=False)
     assert result == core.RunSummary(total=0, moved=0, skipped=0, failed=0)
-    assert (destination / "organizador.log").exists()
+    assert (destination / "sortsafe.log").exists()
 
 
 def test_dry_run_creates_no_category_folders(tmp_path: Path) -> None:
     source, destination = _source_with(tmp_path, "a.txt", "b.png")
     organize(OrganizerOptions(source, destination, Mode.HYBRID, True), progress=False)
-    assert [p.name for p in destination.iterdir()] == ["organizador.log"]
+    assert [p.name for p in destination.iterdir()] == ["sortsafe.log"]
 
 
 def test_rejects_missing_source(tmp_path: Path) -> None:

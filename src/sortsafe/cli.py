@@ -1,4 +1,4 @@
-"""Interface CLI do organizador."""
+"""Interface CLI do SortSafe."""
 
 from __future__ import annotations
 
@@ -6,13 +6,13 @@ import argparse
 import sys
 from pathlib import Path
 
-from organizador_arquivos import __version__
-from organizador_arquivos.core import Mode, OrganizerError, OrganizerOptions, organize
+from sortsafe import __version__
+from sortsafe.core import Mode, OrganizerError, OrganizerOptions, organize
 
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="organizador",
+        prog="sortsafe",
         description="Organize arquivos por tipo, data ou tipo/ano/mês.",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -54,7 +54,7 @@ def main() -> int:
     else:
         action, count = "movidos", summary.moved
     print(f"Concluído: {summary.total} arquivos, {count} {action}, {summary.failed} falhas.")
-    print(f"Log: {destination.expanduser().resolve() / 'organizador.log'}")
+    print(f"Log: {destination.expanduser().resolve() / 'sortsafe.log'}")
     return 1 if summary.failed else 0
 
 

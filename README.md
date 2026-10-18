@@ -1,8 +1,8 @@
 <div align="center">
 
-# 🗂️ Organizador de Arquivos
+# 🗂️ SortSafe
 
-**Uma CLI em Python que transforma pastas bagunçadas — como `Downloads` — em uma estrutura organizada por tipo e data, sem nunca sobrescrever ou perder um arquivo.**
+**Organizador de arquivos em linha de comando: uma CLI em Python que transforma pastas bagunçadas — como `Downloads` — em uma estrutura organizada por tipo e data, sem nunca sobrescrever ou perder um arquivo.**
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-green)](LICENSE)
@@ -34,7 +34,7 @@
 
 ## Visão geral
 
-O `organizador` pega os arquivos que estão **diretamente** dentro de uma pasta de origem e os move para uma pasta de destino, criando subpastas automaticamente de acordo com o modo escolhido:
+O **SortSafe** pega os arquivos que estão **diretamente** dentro de uma pasta de origem e os move para uma pasta de destino, criando subpastas automaticamente de acordo com o modo escolhido:
 
 - **por tipo** — `Imagens/`, `Documentos/`, `Planilhas/`...
 - **por data** — `2024/03/`, `2025/01/`...
@@ -49,7 +49,7 @@ Ele foi pensado para ser **seguro por padrão**: tem modo de simulação, não e
 | 🧭 **Três modos** | Organize por tipo, por ano/mês ou pelos dois combinados |
 | 🔍 **Simulação (`--dry-run`)** | Veja exatamente o que aconteceria, sem mover nada |
 | 🛡️ **Nunca sobrescreve** | Colisões viram `arquivo (1).ext`, `arquivo (2).ext`... — com garantia atômica |
-| 📝 **Log persistente** | Toda execução fica registrada em `organizador.log` no destino |
+| 📝 **Log persistente** | Toda execução fica registrada em `sortsafe.log` no destino |
 | 💬 **Modo interativo** | Se você omitir os caminhos, o programa pergunta |
 | 📦 **Zero dependências** | Apenas a biblioteca padrão do Python |
 
@@ -71,7 +71,7 @@ Downloads/
     └── notas.txt
 ```
 
-Depois de `organizador --origem Downloads --destino Organizados` (modo híbrido):
+Depois de `sortsafe --origem Downloads --destino Organizados` (modo híbrido):
 
 ```text
 Organizados/
@@ -82,7 +82,7 @@ Organizados/
 ├── Imagens/2024/03/ferias.jpg
 ├── Outros/2025/01/instalador.dmg
 ├── Planilhas/2024/11/orcamento.xlsx
-└── organizador.log
+└── sortsafe.log
 ```
 
 E o que **ficou** na origem:
@@ -95,10 +95,10 @@ Downloads/
 ```
 
 ```text
-$ organizador --origem Downloads --destino Organizados
+$ sortsafe --origem Downloads --destino Organizados
 [##############################] 7/7
 Concluído: 7 arquivos, 7 movidos, 0 falhas.
-Log: /caminho/para/Organizados/organizador.log
+Log: /caminho/para/Organizados/sortsafe.log
 ```
 
 ## Instalação
@@ -111,30 +111,30 @@ Log: /caminho/para/Organizados/organizador.log
 ### Como comando global (recomendado para uso)
 
 ```bash
-git clone https://github.com/jhonWesleyy/organizador-arquivos.git
-cd organizador-arquivos
+git clone https://github.com/jhonWesleyy/SortSafe.git
+cd SortSafe
 uv tool install .
 ```
 
-O comando `organizador` passa a funcionar em qualquer pasta do terminal. Se o `uv` avisar que a pasta de ferramentas não está no `PATH`, rode `uv tool update-shell` e abra um novo terminal.
+O comando `sortsafe` passa a funcionar em qualquer pasta do terminal. Se o `uv` avisar que a pasta de ferramentas não está no `PATH`, rode `uv tool update-shell` e abra um novo terminal.
 
-Para desinstalar: `uv tool uninstall organizador-arquivos`.
+Para desinstalar: `uv tool uninstall sortsafe`.
 
 ### Dentro do projeto (para desenvolvimento)
 
 ```bash
-git clone https://github.com/jhonWesleyy/organizador-arquivos.git
-cd organizador-arquivos
+git clone https://github.com/jhonWesleyy/SortSafe.git
+cd SortSafe
 uv sync --all-groups
-uv run organizador --help
+uv run sortsafe --help
 ```
 
-Nesse caso, prefixe os comandos com `uv run` (ex.: `uv run organizador --dry-run`).
+Nesse caso, prefixe os comandos com `uv run` (ex.: `uv run sortsafe --dry-run`).
 
 ## Uso
 
 ```text
-organizador [--origem ORIGEM] [--destino DESTINO] [--modo {tipo,data,hibrido}] [--dry-run]
+sortsafe [--origem ORIGEM] [--destino DESTINO] [--modo {tipo,data,hibrido}] [--dry-run]
 ```
 
 | Opção | Descrição | Padrão |
@@ -151,25 +151,25 @@ organizador [--origem ORIGEM] [--destino DESTINO] [--modo {tipo,data,hibrido}] [
 **1. Sempre comece simulando** — confira o resultado no log antes de mover qualquer coisa:
 
 ```bash
-organizador --origem ~/Downloads --destino ~/Organizados --dry-run
+sortsafe --origem ~/Downloads --destino ~/Organizados --dry-run
 ```
 
 **2. Execute de verdade** quando estiver satisfeito:
 
 ```bash
-organizador --origem ~/Downloads --destino ~/Organizados
+sortsafe --origem ~/Downloads --destino ~/Organizados
 ```
 
 **3. Organize fotos apenas por data:**
 
 ```bash
-organizador --origem ~/Desktop/fotos-celular --destino ~/Fotos --modo data
+sortsafe --origem ~/Desktop/fotos-celular --destino ~/Fotos --modo data
 ```
 
 **4. Modo interativo** — omita os caminhos e o programa pergunta:
 
 ```text
-$ organizador --modo tipo
+$ sortsafe --modo tipo
 Pasta de origem: ~/Downloads
 Pasta de destino: ~/Organizados
 ```
@@ -201,11 +201,11 @@ A categoria é definida pela extensão, sem diferenciar maiúsculas de minúscul
 | `Compactados` | `.zip` `.rar` `.7z` `.tar` |
 | `Outros` | qualquer outra extensão, ou arquivos sem extensão |
 
-Para adicionar ou mudar categorias, edite o dicionário `EXTENSION_TYPES` em [`src/organizador_arquivos/core.py`](src/organizador_arquivos/core.py).
+Para adicionar ou mudar categorias, edite o dicionário `EXTENSION_TYPES` em [`src/sortsafe/core.py`](src/sortsafe/core.py).
 
 ## Garantias de segurança
 
-Mover arquivos é uma operação que não perdoa erros. Estas são as regras que o organizador segue — todas cobertas por testes automatizados:
+Mover arquivos é uma operação que não perdoa erros. Estas são as regras que o SortSafe segue — todas cobertas por testes automatizados:
 
 1. **Nunca sobrescreve um arquivo.** Se `Imagens/foto.png` já existe, o novo arquivo vira `Imagens/foto (1).png`, depois `(2)`, e assim por diante. A criação do arquivo de destino é **atômica**: mesmo que outro programa crie um arquivo com o mesmo nome no meio da execução, ele é preservado.
 2. **Não percorre subpastas.** Apenas os arquivos no primeiro nível da origem são organizados; pastas e seu conteúdo ficam intactos.
@@ -224,18 +224,18 @@ Mover arquivos é uma operação que não perdoa erros. Estas são as regras que
 
 <br>
 
-Funções comuns como `shutil.move` e `os.rename` **substituem silenciosamente** um arquivo existente no macOS e no Linux. Por isso o organizador usa sua própria função, `move_without_overwrite`:
+Funções comuns como `shutil.move` e `os.rename` **substituem silenciosamente** um arquivo existente no macOS e no Linux. Por isso o SortSafe usa sua própria função, `move_without_overwrite`:
 
 - **No mesmo disco:** cria um *hard link* no destino com `os.link` — operação que o sistema operacional recusa se o nome já existir — e só então remove o original.
 - **Entre discos diferentes** ou em sistemas sem suporte a hard links (como pendrives em exFAT): copia o conteúdo para um arquivo aberto em modo exclusivo (`"xb"`), que também falha se o nome já existir, preserva as datas e permissões, e só então remove o original. Se a cópia falhar no meio, o arquivo parcial é apagado.
 
-Quando o nome está ocupado, o organizador tenta o próximo sufixo `(n)` até encontrar um livre.
+Quando o nome está ocupado, o SortSafe tenta o próximo sufixo `(n)` até encontrar um livre.
 
 </details>
 
 ## Log de execução
 
-Toda execução — inclusive as simulações — acrescenta entradas em `organizador.log`, na raiz da pasta de destino:
+Toda execução — inclusive as simulações — acrescenta entradas em `sortsafe.log`, na raiz da pasta de destino:
 
 ```text
 2026-10-17 20:53:49,246 INFO Início: origem=Downloads destino=Organizados modo=hibrido dry_run=True
@@ -256,7 +256,7 @@ O log é útil para conferir uma simulação, auditar o que foi movido e encontr
 
 ## Códigos de saída
 
-Úteis para usar o organizador em scripts e automações:
+Úteis para usar o SortSafe em scripts e automações:
 
 | Código | Significado |
 |---|---|
@@ -273,7 +273,7 @@ O código é dividido em duas camadas: **`cli.py`** cuida apenas da interface (a
 
 ```mermaid
 flowchart TD
-    A([organizador]) --> B[cli.py<br/>lê argumentos ou pergunta caminhos]
+    A([sortsafe]) --> B[cli.py<br/>lê argumentos ou pergunta caminhos]
     B --> C[core.organize]
     C --> D{validate_paths}
     D -- inválido --> E([erro · código 2])
@@ -302,8 +302,8 @@ flowchart TD
 ## Estrutura do projeto
 
 ```text
-organizador-arquivos/
-├── src/organizador_arquivos/
+SortSafe/
+├── src/sortsafe/
 │   ├── __init__.py      # versão do pacote
 │   ├── cli.py           # interface de linha de comando
 │   └── core.py          # lógica de organização (independente da CLI)
