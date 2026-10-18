@@ -8,6 +8,8 @@ CLI Python **SortSafe** (pacote e comando `sortsafe`) que organiza os arquivos d
 
 O projeto é versionado com git e desenvolvido exclusivamente com o Claude Code.
 
+Antes chamado **organizador-arquivos** (renomeado em 2026-10-17). Nomes antigos em histórico, logs ou commits se referem a este projeto: pasta `~/projetos/organizador-arquivos` → `~/projetos/SortSafe`, módulo `organizador_arquivos` → `sortsafe`, comando `organizador` → `sortsafe`, log `organizador.log` → `sortsafe.log`, repositório `jhonWesleyy/organizador-arquivos` → `jhonWesleyy/SortSafe`.
+
 ## Comandos
 
 Python 3.11+, `uv` para ambiente e dependências, Ruff (lint, `line-length = 100`), Pyright em modo estrito (cobre `src` e `tests`) e pytest.
