@@ -82,3 +82,16 @@ def test_file_failure_exits_with_code_1(
     monkeypatch.setattr(sys, "argv", argv)
     assert main() == 1
     assert "1 arquivos, 0 movidos, 1 falhas." in capsys.readouterr().out
+
+
+def test_help_explains_each_mode(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["sortsafe", "--help"])
+    with pytest.raises(SystemExit) as exit_info:
+        main()
+    assert exit_info.value.code == 0
+    out = " ".join(capsys.readouterr().out.split())
+    assert "tipo: Categoria/" in out
+    assert "data: AAAA/MM/" in out
+    assert "hibrido: Categoria/AAAA/MM/ (padrão)" in out

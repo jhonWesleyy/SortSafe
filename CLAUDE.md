@@ -25,6 +25,8 @@ uv run pyright
 uv run sortsafe --help
 ```
 
+O CI (`.github/workflows/ci.yml`) roda esses mesmos comandos a cada push na `main` e em PRs, em Ubuntu (Python 3.11 e 3.14) e macOS (3.14); `uv sync --locked` falha se o `uv.lock` estiver desatualizado.
+
 O pytest já usa `pythonpath = ["src"]`, então os testes importam `sortsafe` sem instalação.
 
 ## Arquitetura

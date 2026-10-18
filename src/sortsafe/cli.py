@@ -20,7 +20,13 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--destino", type=Path, help="Pasta de destino; se omitida, será solicitada."
     )
-    parser.add_argument("--modo", choices=[mode.value for mode in Mode], default=Mode.HYBRID.value)
+    parser.add_argument(
+        "--modo",
+        choices=[mode.value for mode in Mode],
+        default=Mode.HYBRID.value,
+        help="Estrutura criada no destino. tipo: Categoria/; data: AAAA/MM/; "
+        "hibrido: Categoria/AAAA/MM/ (padrão).",
+    )
     parser.add_argument(
         "--dry-run", action="store_true", help="Mostra e registra ações sem mover arquivos."
     )
