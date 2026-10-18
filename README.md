@@ -1,36 +1,358 @@
-# Organizador de arquivos
+<div align="center">
 
-CLI em Python para organizar os arquivos que estão diretamente dentro de uma pasta. Por segurança, subpastas não são percorridas e arquivos ocultos (como `.DS_Store`) são ignorados.
+# 🗂️ Organizador de Arquivos
 
-## Instalação e desenvolvimento
+**Uma CLI em Python que transforma pastas bagunçadas — como `Downloads` — em uma estrutura organizada por tipo e data, sem nunca sobrescrever ou perder um arquivo.**
 
-Requer Python 3.11+ e [uv](https://docs.astral.sh/uv/).
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-green)](LICENSE)
+[![uv](https://img.shields.io/badge/gerenciado%20com-uv-DE5FE9)](https://docs.astral.sh/uv/)
+[![Ruff](https://img.shields.io/badge/lint-ruff-D7FF64?logo=ruff&logoColor=black)](https://docs.astral.sh/ruff/)
+[![Pyright estrito](https://img.shields.io/badge/tipagem-pyright%20estrito-blue)](https://microsoft.github.io/pyright/)
+[![Sem dependências](https://img.shields.io/badge/depend%C3%AAncias-nenhuma-brightgreen)](pyproject.toml)
+
+</div>
+
+---
+
+## Sumário
+
+- [Visão geral](#visão-geral)
+- [Antes e depois](#antes-e-depois)
+- [Instalação](#instalação)
+- [Uso](#uso)
+- [Modos de organização](#modos-de-organização)
+- [Categorias de arquivo](#categorias-de-arquivo)
+- [Garantias de segurança](#garantias-de-segurança)
+- [Log de execução](#log-de-execução)
+- [Códigos de saída](#códigos-de-saída)
+- [Como funciona](#como-funciona)
+- [Estrutura do projeto](#estrutura-do-projeto)
+- [Desenvolvimento](#desenvolvimento)
+- [Limitações conhecidas](#limitações-conhecidas)
+- [Licença](#licença)
+
+## Visão geral
+
+O `organizador` pega os arquivos que estão **diretamente** dentro de uma pasta de origem e os move para uma pasta de destino, criando subpastas automaticamente de acordo com o modo escolhido:
+
+- **por tipo** — `Imagens/`, `Documentos/`, `Planilhas/`...
+- **por data** — `2024/03/`, `2025/01/`...
+- **híbrido** (padrão) — `Imagens/2024/03/`, `Documentos/2025/01/`...
+
+Ele foi pensado para ser **seguro por padrão**: tem modo de simulação, não entra em subpastas, ignora arquivos ocultos, recusa configurações perigosas e resolve colisões de nome sem jamais substituir um arquivo que já existe.
+
+### Recursos
+
+| | |
+|---|---|
+| 🧭 **Três modos** | Organize por tipo, por ano/mês ou pelos dois combinados |
+| 🔍 **Simulação (`--dry-run`)** | Veja exatamente o que aconteceria, sem mover nada |
+| 🛡️ **Nunca sobrescreve** | Colisões viram `arquivo (1).ext`, `arquivo (2).ext`... — com garantia atômica |
+| 📝 **Log persistente** | Toda execução fica registrada em `organizador.log` no destino |
+| 💬 **Modo interativo** | Se você omitir os caminhos, o programa pergunta |
+| 📦 **Zero dependências** | Apenas a biblioteca padrão do Python |
+
+## Antes e depois
+
+Uma pasta `Downloads` típica:
+
+```text
+Downloads/
+├── .DS_Store
+├── apresentacao.pptx
+├── backup.zip
+├── contrato.pdf
+├── ferias.jpg
+├── instalador.dmg
+├── musica.mp3
+├── orcamento.xlsx
+└── projetos-antigos/
+    └── notas.txt
+```
+
+Depois de `organizador --origem Downloads --destino Organizados` (modo híbrido):
+
+```text
+Organizados/
+├── Apresentacoes/2024/11/apresentacao.pptx
+├── Audio/2025/01/musica.mp3
+├── Compactados/2025/01/backup.zip
+├── Documentos/2024/03/contrato.pdf
+├── Imagens/2024/03/ferias.jpg
+├── Outros/2025/01/instalador.dmg
+├── Planilhas/2024/11/orcamento.xlsx
+└── organizador.log
+```
+
+E o que **ficou** na origem:
+
+```text
+Downloads/
+├── .DS_Store          ← arquivos ocultos são ignorados
+└── projetos-antigos/  ← subpastas não são tocadas
+    └── notas.txt
+```
+
+```text
+$ organizador --origem Downloads --destino Organizados
+[##############################] 7/7
+Concluído: 7 arquivos, 7 movidos, 0 falhas.
+Log: /caminho/para/Organizados/organizador.log
+```
+
+## Instalação
+
+### Requisitos
+
+- [Python 3.11](https://www.python.org/downloads/) ou superior
+- [uv](https://docs.astral.sh/uv/getting-started/installation/)
+
+### Como comando global (recomendado para uso)
 
 ```bash
+git clone https://github.com/jhonWesleyy/organizador-arquivos.git
+cd organizador-arquivos
+uv tool install .
+```
+
+O comando `organizador` passa a funcionar em qualquer pasta do terminal. Se o `uv` avisar que a pasta de ferramentas não está no `PATH`, rode `uv tool update-shell` e abra um novo terminal.
+
+Para desinstalar: `uv tool uninstall organizador-arquivos`.
+
+### Dentro do projeto (para desenvolvimento)
+
+```bash
+git clone https://github.com/jhonWesleyy/organizador-arquivos.git
+cd organizador-arquivos
 uv sync --all-groups
 uv run organizador --help
 ```
 
+Nesse caso, prefixe os comandos com `uv run` (ex.: `uv run organizador --dry-run`).
+
 ## Uso
 
-```bash
-uv run organizador --origem ~/Downloads --destino ~/Organizados --modo hibrido
-uv run organizador --origem ~/Downloads --destino ~/Organizados --modo tipo --dry-run
-uv run organizador --modo data
+```text
+organizador [--origem ORIGEM] [--destino DESTINO] [--modo {tipo,data,hibrido}] [--dry-run]
 ```
 
-Modos: `tipo` cria pastas como `Imagens/`; `data` cria `AAAA/MM/`; `hibrido` cria `Tipo/AAAA/MM/` (padrão). Se origem ou destino forem omitidos, o programa pergunta os caminhos. O destino é criado automaticamente.
+| Opção | Descrição | Padrão |
+|---|---|---|
+| `--origem PASTA` | Pasta cujos arquivos serão organizados | perguntado no terminal |
+| `--destino PASTA` | Pasta onde a estrutura organizada será criada (criada se não existir) | perguntado no terminal |
+| `--modo MODO` | `tipo`, `data` ou `hibrido` | `hibrido` |
+| `--dry-run` | Simula: mostra e registra no log, mas não move nada | desativado |
+| `--version` | Mostra a versão | |
+| `-h`, `--help` | Mostra a ajuda | |
 
-O organizador rejeita destino igual ou interno à origem. Em colisões, preserva o arquivo existente e escolhe nomes como `arquivo (1).ext`; um arquivo existente nunca é sobrescrito, nem se surgir no destino durante a execução. A data usa a última modificação do arquivo. A simulação não move os arquivos, registra as ações no log persistente `organizador.log` dentro do destino e preserva o contador de ações simuladas.
+### Exemplos
 
-## Qualidade
+**1. Sempre comece simulando** — confira o resultado no log antes de mover qualquer coisa:
 
 ```bash
-uv run pytest
-uv run ruff check .
-uv run pyright
+organizador --origem ~/Downloads --destino ~/Organizados --dry-run
 ```
+
+**2. Execute de verdade** quando estiver satisfeito:
+
+```bash
+organizador --origem ~/Downloads --destino ~/Organizados
+```
+
+**3. Organize fotos apenas por data:**
+
+```bash
+organizador --origem ~/Desktop/fotos-celular --destino ~/Fotos --modo data
+```
+
+**4. Modo interativo** — omita os caminhos e o programa pergunta:
+
+```text
+$ organizador --modo tipo
+Pasta de origem: ~/Downloads
+Pasta de destino: ~/Organizados
+```
+
+Caminhos com `~` são expandidos. Deixar a resposta em branco gera um erro (o programa não assume a pasta atual), e `Ctrl+C` ou `Ctrl+D` cancela com segurança antes de qualquer arquivo ser movido.
+
+## Modos de organização
+
+| Modo | Estrutura criada | Exemplo para `ferias.jpg` modificado em março de 2024 |
+|---|---|---|
+| `tipo` | `Categoria/` | `Imagens/ferias.jpg` |
+| `data` | `AAAA/MM/` | `2024/03/ferias.jpg` |
+| `hibrido` *(padrão)* | `Categoria/AAAA/MM/` | `Imagens/2024/03/ferias.jpg` |
+
+A data usada é a da **última modificação** do arquivo (`mtime`), no fuso horário local.
+
+## Categorias de arquivo
+
+A categoria é definida pela extensão, sem diferenciar maiúsculas de minúsculas (`FOTO.PNG` vai para `Imagens`).
+
+| Categoria | Extensões |
+|---|---|
+| `Imagens` | `.jpg` `.jpeg` `.png` `.gif` `.webp` `.bmp` `.svg` |
+| `Documentos` | `.pdf` `.doc` `.docx` `.odt` `.txt` `.rtf` |
+| `Planilhas` | `.xls` `.xlsx` `.csv` `.ods` |
+| `Apresentacoes` | `.ppt` `.pptx` `.odp` |
+| `Videos` | `.mp4` `.mkv` `.mov` `.avi` |
+| `Audio` | `.mp3` `.wav` `.flac` `.m4a` |
+| `Compactados` | `.zip` `.rar` `.7z` `.tar` |
+| `Outros` | qualquer outra extensão, ou arquivos sem extensão |
+
+Para adicionar ou mudar categorias, edite o dicionário `EXTENSION_TYPES` em [`src/organizador_arquivos/core.py`](src/organizador_arquivos/core.py).
+
+## Garantias de segurança
+
+Mover arquivos é uma operação que não perdoa erros. Estas são as regras que o organizador segue — todas cobertas por testes automatizados:
+
+1. **Nunca sobrescreve um arquivo.** Se `Imagens/foto.png` já existe, o novo arquivo vira `Imagens/foto (1).png`, depois `(2)`, e assim por diante. A criação do arquivo de destino é **atômica**: mesmo que outro programa crie um arquivo com o mesmo nome no meio da execução, ele é preservado.
+2. **Não percorre subpastas.** Apenas os arquivos no primeiro nível da origem são organizados; pastas e seu conteúdo ficam intactos.
+3. **Ignora arquivos ocultos.** Nomes começando com `.` (como `.DS_Store`, `.gitignore`) permanecem na origem.
+4. **Valida os caminhos antes de começar.** A execução é recusada se:
+   - a origem não existe ou não é uma pasta;
+   - origem e destino são a mesma pasta;
+   - o destino fica **dentro** da origem;
+   - o destino existe, mas é um arquivo.
+5. **Falhas não interrompem o lote.** Se um arquivo não puder ser movido (por exemplo, por falta de permissão), o erro é registrado no log, contado no resumo, e os demais arquivos continuam sendo processados.
+6. **Nunca perde dados em uma falha.** No pior caso, um arquivo pode ficar presente na origem *e* no destino — nunca em nenhum dos dois.
+7. **Links simbólicos são movidos como links**, sem copiar o conteúdo para onde apontam.
+
+<details>
+<summary><strong>Como a movimentação atômica funciona</strong></summary>
+
+<br>
+
+Funções comuns como `shutil.move` e `os.rename` **substituem silenciosamente** um arquivo existente no macOS e no Linux. Por isso o organizador usa sua própria função, `move_without_overwrite`:
+
+- **No mesmo disco:** cria um *hard link* no destino com `os.link` — operação que o sistema operacional recusa se o nome já existir — e só então remove o original.
+- **Entre discos diferentes** ou em sistemas sem suporte a hard links (como pendrives em exFAT): copia o conteúdo para um arquivo aberto em modo exclusivo (`"xb"`), que também falha se o nome já existir, preserva as datas e permissões, e só então remove o original. Se a cópia falhar no meio, o arquivo parcial é apagado.
+
+Quando o nome está ocupado, o organizador tenta o próximo sufixo `(n)` até encontrar um livre.
+
+</details>
+
+## Log de execução
+
+Toda execução — inclusive as simulações — acrescenta entradas em `organizador.log`, na raiz da pasta de destino:
+
+```text
+2026-10-17 20:53:49,246 INFO Início: origem=Downloads destino=Organizados modo=hibrido dry_run=True
+2026-10-17 20:53:49,246 INFO SIMULAÇÃO Downloads/contrato.pdf -> Organizados/Documentos/2024/03/contrato.pdf
+2026-10-17 20:53:49,246 INFO SIMULAÇÃO Downloads/ferias.jpg -> Organizados/Imagens/2024/03/ferias.jpg
+2026-10-17 20:53:49,246 INFO Fim: total=7 movidos=0 simulados=7 falhas=0
+2026-10-17 20:53:49,286 INFO Início: origem=Downloads destino=Organizados modo=hibrido dry_run=False
+2026-10-17 20:53:49,287 INFO Movido Downloads/contrato.pdf -> Organizados/Documentos/2024/03/contrato.pdf
+2026-10-17 20:53:49,287 INFO Movido Downloads/ferias.jpg -> Organizados/Imagens/2024/03/ferias.jpg
+2026-10-17 20:53:49,288 INFO Fim: total=7 movidos=7 simulados=0 falhas=0
+```
+
+*(caminhos encurtados para leitura; no log real eles são absolutos)*
+
+O log é útil para conferir uma simulação, auditar o que foi movido e encontrar o novo local de um arquivo. Falhas aparecem como `ERROR Falha ao processar ...`, com o detalhe do erro.
+
+> **Nota:** mesmo no `--dry-run`, a pasta de destino é criada (vazia, exceto pelo log), para que a simulação possa ser registrada.
+
+## Códigos de saída
+
+Úteis para usar o organizador em scripts e automações:
+
+| Código | Significado |
+|---|---|
+| `0` | Sucesso: todos os arquivos foram movidos (ou simulados) |
+| `1` | Concluído, mas pelo menos um arquivo falhou — veja o log |
+| `2` | Erro de validação: caminho inválido, inexistente ou não informado |
+| `130` | Cancelado pelo usuário (`Ctrl+C` / `Ctrl+D`) |
+
+Mensagens de erro são escritas em `stderr`, e a barra de progresso só aparece quando a saída é um terminal — então redirecionar a saída para um arquivo produz apenas o resumo.
+
+## Como funciona
+
+O código é dividido em duas camadas: **`cli.py`** cuida apenas da interface (argumentos, perguntas, mensagens e código de saída), e **`core.py`** contém toda a lógica, sem depender da CLI — o que permite testá-la diretamente.
+
+```mermaid
+flowchart TD
+    A([organizador]) --> B[cli.py<br/>lê argumentos ou pergunta caminhos]
+    B --> C[core.organize]
+    C --> D{validate_paths}
+    D -- inválido --> E([erro · código 2])
+    D -- ok --> F[cria destino e abre o log]
+    F --> G[lista arquivos do 1º nível<br/>ignorando ocultos e subpastas]
+    G --> H[para cada arquivo:<br/>calcula o alvo pelo modo]
+    H --> I{--dry-run?}
+    I -- sim --> J[prevê nome livre<br/>e registra SIMULAÇÃO]
+    I -- não --> K[move_without_overwrite<br/>com sufixo n se ocupado]
+    K -- falha --> L[registra erro e conta falha]
+    J --> M[RunSummary]
+    K --> M
+    L --> M
+    M --> N([resumo · código 0 ou 1])
+```
+
+| Peça | Responsabilidade |
+|---|---|
+| `organize(options, *, progress)` | Ponto de entrada da lógica; devolve um `RunSummary` com `total`, `moved`, `skipped` (simulados) e `failed` |
+| `validate_paths` | Normaliza os caminhos e rejeita combinações perigosas |
+| `_target_for` | Calcula o caminho de destino conforme o modo e a data de modificação |
+| `move_without_overwrite` | Move de forma atômica, recusando substituir arquivos |
+| `_collision_safe_path` | No dry-run, prevê o nome livre — considerando também os arquivos já simulados no mesmo lote |
+| `EXTENSION_TYPES` | Mapa de extensão → categoria |
+
+## Estrutura do projeto
+
+```text
+organizador-arquivos/
+├── src/organizador_arquivos/
+│   ├── __init__.py      # versão do pacote
+│   ├── cli.py           # interface de linha de comando
+│   └── core.py          # lógica de organização (independente da CLI)
+├── tests/
+│   ├── test_cli.py      # códigos de saída, mensagens, prompts
+│   └── test_core.py     # modos, colisões, segurança, validações
+├── pyproject.toml       # metadados, dependências e configuração das ferramentas
+├── uv.lock              # versões travadas das dependências de desenvolvimento
+├── CLAUDE.md            # guia de arquitetura e regras para o Claude Code
+├── LICENSE
+└── README.md
+```
+
+## Desenvolvimento
+
+O projeto usa [uv](https://docs.astral.sh/uv/) para ambiente e dependências, [Ruff](https://docs.astral.sh/ruff/) para lint e formatação (linhas de até 100 caracteres), [Pyright](https://microsoft.github.io/pyright/) em **modo estrito** para tipagem (código e testes) e [pytest](https://docs.pytest.org/) para testes.
+
+```bash
+uv sync --all-groups     # instala as ferramentas de desenvolvimento
+
+uv run pytest            # roda os testes
+uv run ruff check .      # lint
+uv run ruff format .     # formatação
+uv run pyright           # checagem de tipos
+```
+
+Para rodar um teste específico:
+
+```bash
+uv run pytest tests/test_core.py::test_collision_gets_safe_suffix
+uv run pytest -k dry_run
+```
+
+### Convenções
+
+- **Idioma:** textos para o usuário, mensagens de log, opções da CLI e docstrings em português; identificadores no código em inglês.
+- **Testes:** todo comportamento novo vem acompanhado de testes em `tests/`. Os testes chamam `organize(..., progress=False)` diretamente e usam pastas temporárias do pytest (`tmp_path`) — nenhum arquivo real é tocado.
+- **Antes de cada commit:** `pytest`, `ruff check`, `ruff format` e `pyright` devem passar sem erros.
+- **Segurança em primeiro lugar:** mudanças não podem enfraquecer as [garantias de segurança](#garantias-de-segurança). Em particular, não substitua `move_without_overwrite` por `shutil.move` ou `os.rename`.
+
+## Limitações conhecidas
+
+- **A data vem da última modificação**, não da data de criação nem de metadados internos (como EXIF de fotos). Arquivos copiados de outro lugar podem ter a data da cópia.
+- **As categorias são fixas no código.** Ainda não há arquivo de configuração para personalizá-las.
+- **Arquivos ocultos sempre são ignorados**; não há opção para incluí-los.
+- **Testado em macOS.** Linux deve funcionar (usa os mesmos recursos POSIX), mas ainda não foi testado. **Windows ainda não é suportado:** a movimentação atômica depende de `os.link` sem seguir links simbólicos, recurso que o Python não oferece no Windows.
 
 ## Licença
 
-Distribuído sob a licença MIT. Veja [LICENSE](LICENSE).
+Distribuído sob a licença MIT — veja [LICENSE](LICENSE) para o texto completo.
+
+Copyright © 2026 Jhonatta Wesley.
