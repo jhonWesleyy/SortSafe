@@ -2,6 +2,7 @@ import errno
 import os
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -112,9 +113,13 @@ def test_move_copies_when_hard_link_fails(tmp_path: Path, monkeypatch: pytest.Mo
     monkeypatch.setattr(os, "link", _fail_link)
     src, dst = tmp_path / "new.txt", tmp_path / "moved.txt"
     src.write_text("new")
+    _set_mtime(src, 2023, 7)
+    src.chmod(0o640)
     move_without_overwrite(src, dst)
     assert not src.exists()
     assert dst.read_text() == "new"
+    assert datetime.fromtimestamp(dst.stat().st_mtime).date() == datetime(2023, 7, 15).date()
+    assert dst.stat().st_mode & 0o777 == 0o640
 
 
 def test_move_copy_fallback_refuses_existing_target(
@@ -231,3 +236,57 @@ def test_rejects_destination_that_is_a_file(tmp_path: Path) -> None:
     file.write_text("x")
     with pytest.raises(OrganizerError, match="existe, mas não é uma pasta"):
         validate_paths(source, file)
+
+
+def test_refuses_log_that_is_a_symlink(tmp_path: Path) -> None:
+    source, destination = _source_with(tmp_path, "a.txt")
+    destination.mkdir()
+    victim = tmp_path / "victim.txt"
+    victim.write_text("original")
+    (destination / "sortsafe.log").symlink_to(victim)
+    with pytest.raises(OrganizerError, match="link simbólico"):
+        organize(OrganizerOptions(source, destination, Mode.TYPE), progress=False)
+    assert victim.read_text() == "original"
+    assert (source / "a.txt").exists()
+
+
+def test_log_escapes_control_characters_in_names(tmp_path: Path) -> None:
+    source, destination = _source_with(tmp_path, "x\nINJETADO.txt")
+    organize(OrganizerOptions(source, destination, Mode.TYPE), progress=False)
+    log = (destination / "sortsafe.log").read_text(encoding="utf-8")
+    assert not any(line.startswith("INJETADO") for line in log.splitlines())
+    assert "x\\nINJETADO.txt" in log
+
+
+def test_refuses_category_folder_that_is_a_symlink(tmp_path: Path) -> None:
+    source, destination = _source_with(tmp_path, "a.txt")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    destination.mkdir()
+    (destination / "Documentos").symlink_to(elsewhere, target_is_directory=True)
+    result = organize(OrganizerOptions(source, destination, Mode.TYPE), progress=False)
+    assert (result.moved, result.failed) == (0, 1)
+    assert list(elsewhere.iterdir()) == []
+    assert (source / "a.txt").exists()
+
+
+def test_copy_fallback_does_not_change_stat_through_swapped_symlink(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(os, "link", _fail_link)
+    src, dst = tmp_path / "new.txt", tmp_path / "moved.txt"
+    src.write_text("new")
+    src.chmod(0o600)
+    victim = tmp_path / "victim.txt"
+    victim.write_text("v")
+    victim.chmod(0o644)
+    original_copy = core.shutil.copyfileobj
+
+    def copy_then_swap(fsrc: Any, fdst: Any) -> None:
+        original_copy(fsrc, fdst)
+        dst.unlink()
+        dst.symlink_to(victim)
+
+    monkeypatch.setattr(core.shutil, "copyfileobj", copy_then_swap)
+    move_without_overwrite(src, dst)
+    assert victim.stat().st_mode & 0o777 == 0o644

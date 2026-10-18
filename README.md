@@ -218,6 +218,8 @@ Mover arquivos é uma operação que não perdoa erros. Estas são as regras que
 5. **Falhas não interrompem o lote.** Se um arquivo não puder ser movido (por exemplo, por falta de permissão), o erro é registrado no log, contado no resumo, e os demais arquivos continuam sendo processados.
 6. **Nunca perde dados em uma falha.** No pior caso, um arquivo pode ficar presente na origem *e* no destino — nunca em nenhum dos dois.
 7. **Links simbólicos são movidos como links**, sem copiar o conteúdo para onde apontam.
+8. **Não segue links simbólicos plantados no destino.** Se `sortsafe.log` for um link, a execução é recusada antes de mover qualquer arquivo; se uma subpasta de categoria (como `Documentos/`) for um link, os arquivos destinados a ela não são movidos e a falha é registrada. Assim, ninguém consegue desviar seus arquivos ou fazer o log escrever em outro arquivo.
+9. **O log não pode ser forjado por nomes de arquivo.** Caracteres de controle em nomes (como quebras de linha) são escapados (`\n`) antes de irem para o log.
 
 <details>
 <summary><strong>Como a movimentação atômica funciona</strong></summary>
@@ -227,7 +229,7 @@ Mover arquivos é uma operação que não perdoa erros. Estas são as regras que
 Funções comuns como `shutil.move` e `os.rename` **substituem silenciosamente** um arquivo existente no macOS e no Linux. Por isso o SortSafe usa sua própria função, `move_without_overwrite`:
 
 - **No mesmo disco:** cria um *hard link* no destino com `os.link` — operação que o sistema operacional recusa se o nome já existir — e só então remove o original.
-- **Entre discos diferentes** ou em sistemas sem suporte a hard links (como pendrives em exFAT): copia o conteúdo para um arquivo aberto em modo exclusivo (`"xb"`), que também falha se o nome já existir, preserva as datas e permissões, e só então remove o original. Se a cópia falhar no meio, o arquivo parcial é apagado.
+- **Entre discos diferentes** ou em sistemas sem suporte a hard links (como pendrives em exFAT): copia o conteúdo para um arquivo aberto em modo exclusivo (`"xb"`), que também falha se o nome já existir, preserva as datas e permissões (aplicadas pelo descritor do arquivo aberto, e não pelo nome, para não atingir outro arquivo caso o nome seja trocado por um link), e só então remove o original. Se a cópia falhar no meio, o arquivo parcial é apagado.
 
 Quando o nome está ocupado, o SortSafe tenta o próximo sufixo `(n)` até encontrar um livre.
 

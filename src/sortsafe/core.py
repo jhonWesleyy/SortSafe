@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import io
 import logging
 import os
 import shutil
+import stat
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime
@@ -123,6 +125,21 @@ def _collision_safe_path(path: Path, reserved: set[Path]) -> Path:
     )
 
 
+def _make_real_dirs(destination: Path, folder: Path) -> None:
+    """Cria as subpastas do destino recusando qualquer uma que seja link simbólico."""
+    current = destination
+    for part in folder.relative_to(destination).parts:
+        current = current / part
+        try:
+            current.mkdir()
+        except FileExistsError:
+            pass
+        if current.is_symlink() or not current.is_dir():
+            raise NotADirectoryError(
+                f"Por segurança, a pasta de destino não pode ser link simbólico: {current}"
+            )
+
+
 def _copy_exclusive(source: Path, target: Path) -> None:
     if source.is_symlink():
         os.symlink(os.readlink(source), target)
@@ -130,11 +147,16 @@ def _copy_exclusive(source: Path, target: Path) -> None:
     with source.open("rb") as src, target.open("xb") as dst:
         try:
             shutil.copyfileobj(src, dst)
+            dst.flush()
+            # Aplica permissões e datas pelo descritor, não pelo nome: se o alvo for trocado
+            # por um link simbólico, o arquivo apontado não é alterado.
+            info = os.stat(src.fileno())
+            os.chmod(dst.fileno(), stat.S_IMODE(info.st_mode))
+            os.utime(dst.fileno(), ns=(info.st_atime_ns, info.st_mtime_ns))
         except BaseException:
             dst.close()
             target.unlink()
             raise
-    shutil.copystat(source, target)
 
 
 def move_without_overwrite(source: Path, target: Path) -> None:
@@ -163,6 +185,14 @@ def _move_to_free_path(source: Path, target: Path) -> Path:
     raise AssertionError("unreachable")
 
 
+class _NoFollowFileHandler(logging.FileHandler):
+    """FileHandler que recusa abrir o log através de um link simbólico."""
+
+    def _open(self) -> io.TextIOWrapper:
+        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW
+        return open(os.open(self.baseFilename, flags, 0o644), "a", encoding=self.encoding)
+
+
 def _configure_log(destination: Path) -> tuple[logging.Logger, Path]:
     log_path = destination / "sortsafe.log"
     logger = logging.getLogger(f"sortsafe.{destination}")
@@ -171,10 +201,22 @@ def _configure_log(destination: Path) -> tuple[logging.Logger, Path]:
     for handler in logger.handlers[:]:
         handler.close()
         logger.removeHandler(handler)
-    handler = logging.FileHandler(log_path, encoding="utf-8")
+    try:
+        handler = _NoFollowFileHandler(log_path, encoding="utf-8")
+    except OSError as exc:
+        if log_path.is_symlink():
+            raise OrganizerError(
+                f"Por segurança, o log não pode ser link simbólico: {log_path}"
+            ) from exc
+        raise
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
     logger.addHandler(handler)
     return logger, log_path
+
+
+def _printable(path: Path) -> str:
+    """Escapa caracteres de controle (ex.: quebra de linha) para não forjar linhas no log."""
+    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in str(path))
 
 
 def organize(options: OrganizerOptions, *, progress: bool = True) -> RunSummary:
@@ -204,15 +246,15 @@ def organize(options: OrganizerOptions, *, progress: bool = True) -> RunSummary:
                 if options.dry_run:
                     target = _collision_safe_path(target, simulated)
                     simulated.add(target)
-                    logger.info("SIMULAÇÃO %s -> %s", item, target)
+                    logger.info("SIMULAÇÃO %s -> %s", _printable(item), _printable(target))
                     skipped += 1
                 else:
-                    target.parent.mkdir(parents=True, exist_ok=True)
+                    _make_real_dirs(destination, target.parent)
                     target = _move_to_free_path(item, target)
-                    logger.info("Movido %s -> %s", item, target)
+                    logger.info("Movido %s -> %s", _printable(item), _printable(target))
                     moved += 1
             except OSError as exc:
-                logger.exception("Falha ao processar %s: %s", item, exc)
+                logger.exception("Falha ao processar %s: %s", _printable(item), exc)
                 failed += 1
             if progress:
                 _show_progress(index, total)
