@@ -1,0 +1,174 @@
+import os
+import shutil
+from pathlib import Path
+
+import pytest
+
+from sortsafe import core
+from sortsafe.core import Mode, OrganizerOptions, organize
+from sortsafe.history import load_pending_run
+from sortsafe.undo import NothingToUndoError, undo
+
+
+def _organize(
+    tmp_path: Path, *names: str, mode: Mode = Mode.TYPE, folder: str = "source"
+) -> tuple[Path, Path]:
+    source, destination = tmp_path / folder, tmp_path / "destination"
+    source.mkdir()
+    for name in names:
+        (source / name).write_text(name)
+    organize(OrganizerOptions(source, destination, mode), progress=False)
+    return source.resolve(), destination.resolve()
+
+
+def test_undo_returns_files_and_removes_created_dirs(tmp_path: Path) -> None:
+    source, destination = _organize(tmp_path, "a.txt", "b.png", mode=Mode.HYBRID)
+    summary = undo(destination, progress=False)
+    assert (summary.returned, summary.not_found, summary.failed) == (2, [], [])
+    assert summary.source == source
+    assert sorted(p.name for p in source.iterdir()) == ["a.txt", "b.png"]
+    assert sorted(p.name for p in destination.iterdir()) == [".sortsafe", "sortsafe.log"]
+    log = (destination / "sortsafe.log").read_text(encoding="utf-8")
+    assert "Devolvido" in log
+    assert "Fim desfazer: devolvidos=2 nao_encontrados=0 falhas=0" in log
+
+
+def test_undo_keeps_dirs_that_existed_before(tmp_path: Path) -> None:
+    (tmp_path / "destination" / "Documentos").mkdir(parents=True)
+    (tmp_path / "destination" / "Documentos" / "old.txt").write_text("old")
+    source, destination = _organize(tmp_path, "a.txt")
+    undo(destination, progress=False)
+    assert (source / "a.txt").exists()
+    assert (destination / "Documentos" / "old.txt").read_text() == "old"
+
+
+def test_undo_is_a_stack(tmp_path: Path) -> None:
+    first, destination = _organize(tmp_path, "a.txt", folder="first")
+    second, _ = _organize(tmp_path, "b.txt", folder="second")
+    assert undo(destination, progress=False).source == second
+    assert (second / "b.txt").exists()
+    assert (destination / "Documentos" / "a.txt").exists()
+    assert undo(destination, progress=False).source == first
+    assert (first / "a.txt").exists()
+    with pytest.raises(NothingToUndoError):
+        undo(destination, progress=False)
+
+
+def test_undo_suffixes_when_original_place_taken(tmp_path: Path) -> None:
+    source, destination = _organize(tmp_path, "a.txt")
+    (source / "a.txt").write_text("novo")
+    summary = undo(destination, progress=False)
+    assert summary.returned == 1
+    assert (source / "a.txt").read_text() == "novo"
+    assert (source / "a (1).txt").read_text() == "a.txt"
+
+
+def test_undo_skips_missing_files(tmp_path: Path) -> None:
+    source, destination = _organize(tmp_path, "a.txt", "b.txt")
+    missing = destination / "Documentos" / "a.txt"
+    missing.unlink()
+    summary = undo(destination, progress=False)
+    assert (summary.returned, summary.not_found, summary.failed) == (1, [missing], [])
+    assert (source / "b.txt").exists()
+    assert load_pending_run(destination) is None
+
+
+def test_undo_returns_edited_files(tmp_path: Path) -> None:
+    source, destination = _organize(tmp_path, "a.txt")
+    (destination / "Documentos" / "a.txt").write_text("editado")
+    undo(destination, progress=False)
+    assert (source / "a.txt").read_text() == "editado"
+
+
+def test_undo_returns_dangling_symlink_as_link(tmp_path: Path) -> None:
+    target = tmp_path / "alvo.txt"
+    target.write_text("alvo")
+    source = tmp_path / "source"
+    source.mkdir()
+    (source / "link.txt").symlink_to(target)
+    destination = tmp_path / "destination"
+    organize(OrganizerOptions(source, destination, Mode.TYPE), progress=False)
+    target.unlink()
+    summary = undo(destination, progress=False)
+    assert summary.returned == 1
+    assert (source / "link.txt").is_symlink()
+    assert os.readlink(source / "link.txt") == str(target)
+
+
+def test_undo_refuses_symlinked_folder_in_path(tmp_path: Path) -> None:
+    source, destination = _organize(tmp_path, "a.txt")
+    shutil.rmtree(destination / "Documentos")
+    other = tmp_path / "other"
+    other.mkdir()
+    (other / "a.txt").write_text("secreto")
+    (destination / "Documentos").symlink_to(other)
+    summary = undo(destination, progress=False)
+    assert summary.failed == [destination / "Documentos" / "a.txt"]
+    assert summary.returned == 0
+    assert (other / "a.txt").read_text() == "secreto"
+    assert not (source / "a.txt").exists()
+
+
+def test_undo_recreates_missing_source(tmp_path: Path) -> None:
+    source, destination = _organize(tmp_path, "a.txt")
+    source.rmdir()
+    undo(destination, progress=False)
+    assert (source / "a.txt").read_text() == "a.txt"
+
+
+def test_undo_roundtrips_unusual_names(tmp_path: Path) -> None:
+    names = ["x\nINJETADO.txt"]
+    source = tmp_path / "source"
+    source.mkdir()
+    try:
+        (source / os.fsdecode(b"bad\xff.txt")).write_text("bad")
+        names.append(os.fsdecode(b"bad\xff.txt"))
+    except OSError:
+        pass  # Sistemas como o APFS recusam nomes que não são UTF-8.
+    for name in names:
+        (source / name).write_text(name)
+    destination = tmp_path / "destination"
+    organize(OrganizerOptions(source, destination, Mode.TYPE), progress=False)
+    assert not any(source.iterdir())
+    summary = undo(destination, progress=False)
+    assert summary.returned == len(names)
+    assert sorted(p.name for p in source.iterdir()) == sorted(names)
+
+
+def test_undo_after_interrupted_organize(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source, destination = tmp_path / "source", tmp_path / "destination"
+    source.mkdir()
+    for name in ("a.txt", "b.txt"):
+        (source / name).write_text(name)
+    original = core.move_without_overwrite
+
+    def interrupt_on_b(src: Path, target: Path) -> None:
+        if src.name == "b.txt":
+            raise KeyboardInterrupt
+        original(src, target)
+
+    monkeypatch.setattr(core, "move_without_overwrite", interrupt_on_b)
+    with pytest.raises(KeyboardInterrupt):
+        organize(OrganizerOptions(source, destination, Mode.TYPE), progress=False)
+    monkeypatch.undo()
+    summary = undo(destination, progress=False)
+    assert summary.returned == 1
+    assert sorted(p.name for p in source.iterdir()) == ["a.txt", "b.txt"]
+
+
+def test_undo_dry_run_changes_nothing(tmp_path: Path) -> None:
+    source, destination = _organize(tmp_path, "a.txt")
+    (source / "a.txt").write_text("novo")
+    summary = undo(destination, dry_run=True, progress=False)
+    assert summary.dry_run is True
+    assert summary.returned == 1
+    assert (destination / "Documentos" / "a.txt").exists()
+    assert load_pending_run(destination) is not None
+    log = (destination / "sortsafe.log").read_text(encoding="utf-8")
+    assert "SIMULAÇÃO devolver" in log
+    assert "a (1).txt" in log
+
+
+def test_undo_without_records_raises(tmp_path: Path) -> None:
+    with pytest.raises(NothingToUndoError, match="Nada para desfazer em"):
+        undo(tmp_path, progress=False)

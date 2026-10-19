@@ -5,7 +5,6 @@ from __future__ import annotations
 import io
 import json
 import os
-import secrets
 import stat
 from dataclasses import dataclass
 from datetime import datetime
@@ -22,8 +21,12 @@ VERSION = 1
 
 
 def new_run_id(now: datetime) -> str:
-    """Identificador ordenável pelo tempo: AAAAMMDD-HHMMSS-<6 hex aleatórios>."""
-    return f"{now:%Y%m%d-%H%M%S}-{secrets.token_hex(3)}"
+    """Identificador ordenável pelo tempo: AAAAMMDD-HHMMSS-<microssegundos em 6 hex>.
+
+    Os microssegundos (e não um sufixo aleatório) mantêm a ordem da pilha mesmo com duas
+    execuções no mesmo segundo.
+    """
+    return f"{now:%Y%m%d-%H%M%S}-{now.microsecond:06x}"
 
 
 def _make_private_dirs(destination: Path) -> Path:
@@ -60,10 +63,15 @@ class RunRecorder:
         if self._file is not None:
             return
         folder = _make_private_dirs(self._destination)
-        now = datetime.now().astimezone()
-        run_id = new_run_id(now)
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
-        fd = os.open(folder / f"{run_id}.jsonl", flags, 0o600)
+        while True:
+            now = datetime.now().astimezone()
+            run_id = new_run_id(now)
+            try:
+                fd = os.open(folder / f"{run_id}.jsonl", flags, 0o600)
+            except FileExistsError:
+                continue  # Mesmo microssegundo de outra execução: tenta de novo.
+            break
         self._file = open(fd, "w", encoding="utf-8")
         self._write(
             {
