@@ -117,7 +117,7 @@ def _candidate_paths(path: Path) -> Iterator[Path]:
         index += 1
 
 
-def _collision_safe_path(path: Path, reserved: set[Path]) -> Path:
+def collision_safe_path(path: Path, reserved: set[Path]) -> Path:
     return next(
         candidate
         for candidate in _candidate_paths(path)
@@ -125,19 +125,25 @@ def _collision_safe_path(path: Path, reserved: set[Path]) -> Path:
     )
 
 
-def _make_real_dirs(destination: Path, folder: Path) -> None:
-    """Cria as subpastas do destino recusando qualquer uma que seja link simbólico."""
+def make_real_dirs(destination: Path, folder: Path) -> list[Path]:
+    """Cria as subpastas do destino recusando qualquer uma que seja link simbólico.
+
+    Devolve as pastas criadas por esta chamada, da mais rasa para a mais funda.
+    """
+    created: list[Path] = []
     current = destination
     for part in folder.relative_to(destination).parts:
         current = current / part
         try:
             current.mkdir()
+            created.append(current)
         except FileExistsError:
             pass
         if current.is_symlink() or not current.is_dir():
             raise NotADirectoryError(
                 f"Por segurança, a pasta de destino não pode ser link simbólico: {current}"
             )
+    return created
 
 
 def _copy_exclusive(source: Path, target: Path) -> None:
@@ -175,7 +181,7 @@ def move_without_overwrite(source: Path, target: Path) -> None:
     source.unlink()
 
 
-def _move_to_free_path(source: Path, target: Path) -> Path:
+def move_to_free_path(source: Path, target: Path) -> Path:
     for candidate in _candidate_paths(target):
         try:
             move_without_overwrite(source, candidate)
@@ -193,14 +199,12 @@ class _NoFollowFileHandler(logging.FileHandler):
         return open(os.open(self.baseFilename, flags, 0o644), "a", encoding=self.encoding)
 
 
-def _configure_log(destination: Path) -> tuple[logging.Logger, Path]:
+def configure_log(destination: Path) -> logging.Logger:
     log_path = destination / "sortsafe.log"
     logger = logging.getLogger(f"sortsafe.{destination}")
     logger.setLevel(logging.INFO)
     logger.propagate = False
-    for handler in logger.handlers[:]:
-        handler.close()
-        logger.removeHandler(handler)
+    close_log(logger)
     try:
         handler = _NoFollowFileHandler(log_path, encoding="utf-8")
     except OSError as exc:
@@ -211,10 +215,17 @@ def _configure_log(destination: Path) -> tuple[logging.Logger, Path]:
         raise
     handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
     logger.addHandler(handler)
-    return logger, log_path
+    return logger
 
 
-def _printable(path: Path) -> str:
+def close_log(logger: logging.Logger) -> None:
+    """Fecha e remove os handlers, para não duplicá-los entre chamadas no mesmo processo."""
+    for handler in logger.handlers[:]:
+        handler.close()
+        logger.removeHandler(handler)
+
+
+def printable(path: Path) -> str:
     """Escapa caracteres de controle (ex.: quebra de linha) para não forjar linhas no log."""
     return "".join(c if c.isprintable() else repr(c)[1:-1] for c in str(path))
 
@@ -223,7 +234,7 @@ def organize(options: OrganizerOptions, *, progress: bool = True) -> RunSummary:
     """Organiza arquivos diretamente dentro da origem; subpastas e ocultos não são percorridos."""
     source, destination = validate_paths(options.source, options.destination)
     destination.mkdir(parents=True, exist_ok=True)
-    logger, _ = _configure_log(destination)
+    logger = configure_log(destination)
     files = sorted(
         (p for p in source.iterdir() if p.is_file() and not p.name.startswith(".")),
         key=lambda p: p.name.casefold(),
@@ -244,20 +255,20 @@ def organize(options: OrganizerOptions, *, progress: bool = True) -> RunSummary:
             try:
                 target = _target_for(item, destination, options.mode)
                 if options.dry_run:
-                    target = _collision_safe_path(target, simulated)
+                    target = collision_safe_path(target, simulated)
                     simulated.add(target)
-                    logger.info("SIMULAÇÃO %s -> %s", _printable(item), _printable(target))
+                    logger.info("SIMULAÇÃO %s -> %s", printable(item), printable(target))
                     skipped += 1
                 else:
-                    _make_real_dirs(destination, target.parent)
-                    target = _move_to_free_path(item, target)
-                    logger.info("Movido %s -> %s", _printable(item), _printable(target))
+                    make_real_dirs(destination, target.parent)
+                    target = move_to_free_path(item, target)
+                    logger.info("Movido %s -> %s", printable(item), printable(target))
                     moved += 1
             except OSError as exc:
-                logger.exception("Falha ao processar %s: %s", _printable(item), exc)
+                logger.exception("Falha ao processar %s: %s", printable(item), exc)
                 failed += 1
             if progress:
-                _show_progress(index, total)
+                show_progress(index, total)
     finally:
         logger.info(
             "Fim: total=%d movidos=%d simulados=%d falhas=%d",
@@ -266,13 +277,11 @@ def organize(options: OrganizerOptions, *, progress: bool = True) -> RunSummary:
             skipped,
             failed,
         )
-        for handler in logger.handlers[:]:
-            handler.close()
-            logger.removeHandler(handler)
+        close_log(logger)
     return RunSummary(total=total, moved=moved, skipped=skipped, failed=failed)
 
 
-def _show_progress(current: int, total: int, width: int = 30) -> None:
+def show_progress(current: int, total: int, width: int = 30) -> None:
     fraction = current / total if total else 1.0
     filled = int(width * fraction)
     print(f"\r[{('#' * filled) + ('-' * (width - filled))}] {current}/{total}", end="", flush=True)

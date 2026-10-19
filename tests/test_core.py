@@ -11,6 +11,7 @@ from sortsafe.core import (
     Mode,
     OrganizerError,
     OrganizerOptions,
+    make_real_dirs,
     move_without_overwrite,
     organize,
     validate_paths,
@@ -290,3 +291,10 @@ def test_copy_fallback_does_not_change_stat_through_swapped_symlink(
     monkeypatch.setattr(core.shutil, "copyfileobj", copy_then_swap)
     move_without_overwrite(src, dst)
     assert victim.stat().st_mode & 0o777 == 0o644
+
+
+def test_make_real_dirs_returns_only_created_folders(tmp_path: Path) -> None:
+    (tmp_path / "Imagens").mkdir()
+    created = make_real_dirs(tmp_path, tmp_path / "Imagens" / "2024" / "03")
+    assert created == [tmp_path / "Imagens" / "2024", tmp_path / "Imagens" / "2024" / "03"]
+    assert make_real_dirs(tmp_path, tmp_path / "Imagens" / "2024" / "03") == []

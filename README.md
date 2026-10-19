@@ -299,7 +299,7 @@ flowchart TD
 | `validate_paths` | Normaliza os caminhos e rejeita combinações perigosas |
 | `_target_for` | Calcula o caminho de destino conforme o modo e a data de modificação |
 | `move_without_overwrite` | Move de forma atômica, recusando substituir arquivos |
-| `_collision_safe_path` | No dry-run, prevê o nome livre — considerando também os arquivos já simulados no mesmo lote |
+| `collision_safe_path` | No dry-run, prevê o nome livre — considerando também os arquivos já simulados no mesmo lote |
 | `EXTENSION_TYPES` | Mapa de extensão → categoria |
 
 ## Estrutura do projeto
