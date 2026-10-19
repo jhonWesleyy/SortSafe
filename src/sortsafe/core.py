@@ -232,6 +232,9 @@ def printable(path: Path) -> str:
 
 def organize(options: OrganizerOptions, *, progress: bool = True) -> RunSummary:
     """Organiza arquivos diretamente dentro da origem; subpastas e ocultos não são percorridos."""
+    # Import local: history importa de core.
+    from sortsafe.history import RunRecorder
+
     source, destination = validate_paths(options.source, options.destination)
     destination.mkdir(parents=True, exist_ok=True)
     logger = configure_log(destination)
@@ -243,6 +246,7 @@ def organize(options: OrganizerOptions, *, progress: bool = True) -> RunSummary:
     moved = skipped = failed = 0
     # Alvos já previstos no dry-run, já que nada é movido e exists() não os enxerga.
     simulated: set[Path] = set()
+    recorder = RunRecorder(source, destination, options.mode)
     logger.info(
         "Início: origem=%s destino=%s modo=%s dry_run=%s",
         source,
@@ -260,10 +264,18 @@ def organize(options: OrganizerOptions, *, progress: bool = True) -> RunSummary:
                     logger.info("SIMULAÇÃO %s -> %s", printable(item), printable(target))
                     skipped += 1
                 else:
-                    make_real_dirs(destination, target.parent)
+                    # Abre o registro antes de mover, para um problema nele não deixar um
+                    # arquivo movido sem registro.
+                    recorder.open()
+                    for folder in make_real_dirs(destination, target.parent):
+                        recorder.record_dir(folder)
                     target = move_to_free_path(item, target)
                     logger.info("Movido %s -> %s", printable(item), printable(target))
                     moved += 1
+                    try:
+                        recorder.record_move(item, target)
+                    except OSError as exc:
+                        logger.error("Falha ao registrar %s no histórico: %s", printable(item), exc)
             except OSError as exc:
                 logger.exception("Falha ao processar %s: %s", printable(item), exc)
                 failed += 1
@@ -277,6 +289,7 @@ def organize(options: OrganizerOptions, *, progress: bool = True) -> RunSummary:
             skipped,
             failed,
         )
+        recorder.close()
         close_log(logger)
     return RunSummary(total=total, moved=moved, skipped=skipped, failed=failed)
 
