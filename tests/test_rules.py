@@ -1,4 +1,5 @@
 import os
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -161,3 +162,23 @@ def test_examples_are_valid() -> None:
     assert {path.name for path in examples} == {"para.toml", "johnny-decimal.toml"}
     for path in examples:
         assert load_rules(path, follow_symlinks=False).rules
+
+
+@pytest.mark.parametrize("mode", [["tipo"], {"a": 1}, 1])
+def test_non_text_mode_is_rejected(mode: object) -> None:
+    with pytest.raises(OrganizerError) as error:
+        parse_rules({"versao": 1, "modo": mode}, RULES_PATH)
+    assert str(error.value) == PREFIX + "modo: use tipo, data ou hibrido"
+
+
+def test_name_pattern_matches_decomposed_unicode() -> None:
+    rules = parse_rules(_rules({"pasta": "R", "nome": "relatório*"}), RULES_PATH)
+    assert rules.folder_for(unicodedata.normalize("NFD", "relatório.pdf")) == ("R",)
+
+
+def test_deeply_nested_toml_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "regras.toml"
+    path.write_text("x = " + "[" * 100_000)
+    with pytest.raises(OrganizerError) as error:
+        load_rules(path, follow_symlinks=True)
+    assert str(error.value).startswith(f"Regras inválidas em {path}: ")

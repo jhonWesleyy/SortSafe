@@ -258,6 +258,10 @@ def organize(options: OrganizerOptions, *, progress: bool = True) -> RunSummary:
         (p for p in source.iterdir() if p.is_file() and not p.name.startswith(".")),
         key=lambda p: p.name.casefold(),
     )
+    # O arquivo de regras passado com --regras pode estar na origem; ele não é organizado.
+    kept_rules = rules.path if rules and rules.path.parent == source else None
+    if kept_rules:
+        files = [p for p in files if p.name != kept_rules.name]
     total = len(files)
     moved = skipped = failed = 0
     # Alvos já previstos no dry-run, já que nada é movido e exists() não os enxerga.
@@ -273,6 +277,8 @@ def organize(options: OrganizerOptions, *, progress: bool = True) -> RunSummary:
     )
     if ignored_rules:
         logger.info("Regras de %s ignoradas no modo data.", ignored_rules)
+    if kept_rules:
+        logger.info("Arquivo de regras %s mantido na origem.", printable(kept_rules))
     try:
         if files and not options.dry_run:
             # Sem histórico não há desfazer: recusa a execução antes de mover qualquer arquivo.

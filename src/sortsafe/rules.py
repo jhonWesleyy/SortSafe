@@ -21,6 +21,11 @@ RULE_KEYS = {"pasta", "nome", "extensoes"}
 CATEGORIES = set(EXTENSION_TYPES.values()) | {"Outros"}
 
 
+def _fold(text: str) -> str:
+    # NFC antes do casefold: nomes vindos do macOS podem estar decompostos (NFD).
+    return unicodedata.normalize("NFC", text).casefold()
+
+
 @dataclass(frozen=True)
 class Rule:
     folder: tuple[str, ...]
@@ -28,7 +33,7 @@ class Rule:
     extensions: tuple[str, ...]
 
     def matches(self, name: str) -> bool:
-        lowered = name.casefold()
+        lowered = _fold(name)
         if self.names and not any(fnmatch.fnmatchcase(lowered, p) for p in self.names):
             return False
         return not self.extensions or any(
@@ -81,7 +86,7 @@ def _texts(value: object, where: str, key: str) -> tuple[str, ...]:
         raise _Invalid(where, f'"{key}" não pode ser vazio')
     if not all(isinstance(item, str) and item for item in items):
         raise _Invalid(where, f'"{key}" deve ser um texto ou uma lista de textos não vazios')
-    return tuple(cast(str, item).casefold() for item in items)
+    return tuple(_fold(cast(str, item)) for item in items)
 
 
 def _rule(value: object, where: str) -> Rule:
@@ -117,7 +122,7 @@ def _parse(data: dict[str, Any]) -> tuple[Mode | None, dict[str, tuple[str, ...]
         raise _Invalid("versao", "só a versão 1 é aceita")
     mode = None
     if "modo" in data:
-        if data["modo"] not in {m.value for m in Mode}:
+        if not isinstance(data["modo"], str) or data["modo"] not in {m.value for m in Mode}:
             raise _Invalid("modo", "use tipo, data ou hibrido")
         mode = Mode(data["modo"])
     raw_folders = data.get("pastas", {})
@@ -174,6 +179,8 @@ def load_rules(path: Path, *, follow_symlinks: bool) -> Rules:
         raise OrganizerError(f"Regras inválidas em {path}: o arquivo não é UTF-8") from None
     except tomllib.TOMLDecodeError as exc:
         raise OrganizerError(f"Regras inválidas em {path}: {exc}") from None
+    except RecursionError:
+        raise OrganizerError(f"Regras inválidas em {path}: aninhamento profundo demais") from None
     return parse_rules(data, path)
 
 

@@ -214,7 +214,7 @@ Para mudar o nome dessas pastas ou criar as suas, use as [regras personalizadas]
 
 Um arquivo `sortsafe.toml` diz para qual pasta do destino vai cada arquivo, por nome ou extensão. Ele é procurado assim:
 
-1. o arquivo passado com `--regras ARQUIVO`;
+1. o arquivo passado com `--regras ARQUIVO` (se ele estiver na própria origem, fica lá e não é organizado);
 2. senão, `sortsafe.toml` dentro do destino — assim as regras ficam junto da pasta organizada e valem sempre que ela for o destino;
 3. senão, nenhuma regra (as categorias acima).
 

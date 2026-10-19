@@ -384,3 +384,14 @@ def test_log_records_rules(tmp_path: Path) -> None:
     organize(OrganizerOptions(source, tmp_path / "plain", Mode.TYPE, True), progress=False)
     assert f"regras={rules.resolve()}" in (destination / "sortsafe.log").read_text("utf-8")
     assert "regras=nenhuma" in (tmp_path / "plain" / "sortsafe.log").read_text("utf-8")
+
+
+def test_rules_file_inside_source_is_not_moved(tmp_path: Path) -> None:
+    source, destination = _source_with(tmp_path, "fatura.pdf")
+    rules = source / "sortsafe.toml"
+    rules.write_text(INVOICE_RULES)
+    options = OrganizerOptions(source, destination, Mode.TYPE, rules_path=rules)
+    summary = organize(options, progress=False)
+    assert rules.exists()
+    assert (summary.total, summary.moved) == (1, 1)
+    assert (destination / "Finanças" / "Faturas" / "fatura.pdf").exists()
