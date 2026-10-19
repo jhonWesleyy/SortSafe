@@ -1,0 +1,34 @@
+# Método PARA (Projetos, Áreas, Recursos, Arquivo), de Tiago Forte.
+# Copie para <destino>/sortsafe.toml, adapte e confira com --dry-run.
+versao = 1
+modo = "tipo"   # PARA organiza por assunto, não por data
+
+# Arquivos com nome de projeto ativo vão para 1 Projetos.
+[[regras]]
+pasta = "1 Projetos/Mudança"
+nome = ["*mudanca*", "*mudança*", "*aluguel*"]
+
+# Responsabilidades contínuas vão para 2 Áreas.
+[[regras]]
+pasta = "2 Áreas/Finanças"
+nome = ["*fatura*", "*boleto*", "*extrato*", "*imposto*"]
+
+[[regras]]
+pasta = "2 Áreas/Saúde"
+nome = ["*exame*", "*receita*", "*consulta*"]
+
+# Material de consulta vai para 3 Recursos.
+[[regras]]
+pasta = "3 Recursos/Livros"
+extensoes = [".epub", ".mobi"]
+
+# O resto usa as categorias embutidas, dentro de 3 Recursos.
+[pastas]
+Imagens = "3 Recursos/Imagens"
+Documentos = "3 Recursos/Documentos"
+Planilhas = "3 Recursos/Planilhas"
+Apresentacoes = "3 Recursos/Apresentações"
+Videos = "3 Recursos/Vídeos"
+Audio = "3 Recursos/Áudio"
+Compactados = "4 Arquivo/Compactados"
+Outros = "4 Arquivo/Outros"

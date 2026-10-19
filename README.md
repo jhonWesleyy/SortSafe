@@ -24,6 +24,7 @@
 - [Uso](#uso)
 - [Modos de organização](#modos-de-organização)
 - [Categorias de arquivo](#categorias-de-arquivo)
+- [Regras personalizadas](#regras-personalizadas)
 - [Desfazer uma organização](#desfazer-uma-organização)
 - [Garantias de segurança](#garantias-de-segurança)
 - [Log de execução](#log-de-execução)
@@ -138,14 +139,15 @@ Nesse caso, prefixe os comandos com `uv run` (ex.: `uv run sortsafe --dry-run`).
 ## Uso
 
 ```text
-sortsafe [--origem ORIGEM] [--destino DESTINO] [--modo {tipo,data,hibrido}] [--dry-run]
+sortsafe [--origem ORIGEM] [--destino DESTINO] [--modo {tipo,data,hibrido}] [--regras ARQUIVO] [--dry-run]
 ```
 
 | Opção | Descrição | Padrão |
 |---|---|---|
 | `--origem PASTA` | Pasta cujos arquivos serão organizados | perguntado no terminal |
 | `--destino PASTA` | Pasta onde a estrutura organizada será criada (criada se não existir) | perguntado no terminal |
-| `--modo MODO` | `tipo`, `data` ou `hibrido` | `hibrido` |
+| `--modo MODO` | `tipo`, `data` ou `hibrido` | o das [regras](#regras-personalizadas), ou `hibrido` |
+| `--regras ARQUIVO` | Arquivo de [regras personalizadas](#regras-personalizadas) | `sortsafe.toml` no destino, se existir |
 | `--dry-run` | Simula: mostra e registra no log, mas não move nada | desativado |
 | `--version` | Mostra a versão | |
 | `desfazer` | Subcomando que reverte a última organização (veja [Desfazer](#desfazer-uma-organização)) | |
@@ -206,7 +208,39 @@ A categoria é definida pela extensão, sem diferenciar maiúsculas de minúscul
 | `Compactados` | `.zip` `.rar` `.7z` `.tar` |
 | `Outros` | qualquer outra extensão, ou arquivos sem extensão |
 
-Para adicionar ou mudar categorias, edite o dicionário `EXTENSION_TYPES` em [`src/sortsafe/core.py`](src/sortsafe/core.py).
+Para mudar o nome dessas pastas ou criar as suas, use as [regras personalizadas](#regras-personalizadas).
+
+## Regras personalizadas
+
+Um arquivo `sortsafe.toml` diz para qual pasta do destino vai cada arquivo, por nome ou extensão. Ele é procurado assim:
+
+1. o arquivo passado com `--regras ARQUIVO`;
+2. senão, `sortsafe.toml` dentro do destino — assim as regras ficam junto da pasta organizada e valem sempre que ela for o destino;
+3. senão, nenhuma regra (as categorias acima).
+
+```toml
+versao = 1               # obrigatória
+modo = "tipo"            # opcional: tipo, data ou hibrido; --modo tem prioridade
+
+# Regras em ordem: a primeira que servir decide a pasta.
+[[regras]]
+pasta = "Finanças/Faturas"
+nome = ["*fatura*", "*boleto*"]   # padrões de nome (* e ?), sem diferenciar maiúsculas
+extensoes = [".pdf"]              # com nome e extensões, o arquivo precisa atender aos dois
+
+[[regras]]
+pasta = "Livros"
+extensoes = [".epub", ".mobi"]    # extensões compostas como .tar.gz também funcionam
+
+# Renomeia as categorias embutidas, inclusive Outros (opcional).
+[pastas]
+Imagens = "Mídia/Imagens"
+Outros = "Diversos"
+```
+
+Arquivos que não casam com nenhuma regra vão para a categoria embutida (com o nome de `[pastas]`, se houver). A pasta escolhida ocupa o lugar da categoria: no modo `tipo` fica `Finanças/Faturas/fatura.pdf`, no `hibrido` `Finanças/Faturas/2024/03/fatura.pdf`. O modo `data` não usa categorias, então as regras não valem nele (com `--regras`, é erro; o `sortsafe.toml` do destino é ignorado e o log avisa).
+
+Há exemplos prontos para dois métodos conhecidos: [PARA](docs/exemplos/para.toml) e [Johnny.Decimal](docs/exemplos/johnny-decimal.toml). Copie um deles para `<destino>/sortsafe.toml`, adapte e rode com `--dry-run` para conferir: qualquer erro no arquivo (chave desconhecida, pasta inválida...) recusa a execução antes de mover ou criar qualquer coisa, com uma mensagem que diz a regra e o motivo.
 
 ## Desfazer uma organização
 
@@ -256,6 +290,7 @@ Mover arquivos é uma operação que não perdoa erros. Estas são as regras que
 9. **O log não pode ser forjado por nomes de arquivo.** Caracteres de controle em nomes (como quebras de linha) são escapados (`\n`) antes de irem para o log.
 10. **Toda organização pode ser desfeita**, com as mesmas garantias: o desfazer nunca sobrescreve e não segue links simbólicos plantados no destino.
 11. **O registro do desfazer não pode ser usado para mover arquivos para outros lugares.** A pasta `.sortsafe/` é criada só para o seu usuário (`0700`, arquivos `0600`), e o desfazer recusa registros que sejam links simbólicos, pertençam a outro usuário ou possam ser alterados por outros. Cada arquivo só pode voltar **diretamente** para a origem registrada e só pode sair de **dentro** do destino; uma única linha fora dessas regras invalida o registro inteiro. Além disso, cada execução precisa constar num índice privado guardado na sua conta (fora do destino), então um registro forjado — por exemplo, num disco externo preparado em outro computador — é recusado.
+12. **Regras personalizadas só escolhem subpastas do destino.** Uma `pasta` precisa ser relativa, sem `..` e sem partes começando com `.` (o que protege a `.sortsafe/`); o nome do arquivo nunca vem da regra, então colisões continuam ganhando sufixo. O `sortsafe.toml` do destino é lido sem seguir links simbólicos e com limite de 1 MiB.
 
 <details>
 <summary><strong>Como a movimentação atômica funciona</strong></summary>
@@ -300,7 +335,7 @@ O log é útil para conferir uma simulação, auditar o que foi movido e encontr
 |---|---|
 | `0` | Sucesso: todos os arquivos foram movidos (ou simulados) |
 | `1` | Concluído, mas pelo menos um arquivo falhou — veja o log |
-| `2` | Erro de validação: caminho inválido, inexistente ou não informado, ou o histórico do desfazer não pôde ser gravado (nada é movido) |
+| `2` | Erro de validação: caminho inválido, inexistente ou não informado, arquivo de regras ausente ou inválido, ou o histórico do desfazer não pôde ser gravado (nada é movido) |
 | `130` | Cancelado pelo usuário (`Ctrl+C` / `Ctrl+D`) |
 
 No `sortsafe desfazer`, o código `1` também indica arquivos não encontrados (ou que a execução não pôde ser marcada como desfeita — rodar de novo conclui a marcação), e o `2` também indica que não há nada para desfazer ou que o registro é inválido.
@@ -340,6 +375,7 @@ flowchart TD
 | `history.RunRecorder` / `load_pending_run` | Grava o registro JSON Lines de cada execução e o lê e valida no desfazer |
 | `undo(destination, *, dry_run, progress)` | Ponto de entrada do desfazer; devolve um `UndoSummary` |
 | `EXTENSION_TYPES` | Mapa de extensão → categoria |
+| `rules.find_rules` / `Rules.folder_for` | Lê e valida o `sortsafe.toml` e escolhe a pasta de cada arquivo |
 
 ## Estrutura do projeto
 
@@ -350,6 +386,7 @@ SortSafe/
 │   ├── cli.py           # interface de linha de comando
 │   ├── core.py          # lógica de organização (independente da CLI)
 │   ├── history.py       # registro estruturado de cada execução
+│   ├── rules.py         # regras personalizadas (sortsafe.toml)
 │   └── undo.py          # lógica do desfazer
 ├── .github/workflows/
 │   └── ci.yml           # integração contínua (Linux e macOS)
@@ -357,7 +394,9 @@ SortSafe/
 │   ├── test_cli.py      # códigos de saída, mensagens, prompts
 │   ├── test_core.py     # modos, colisões, segurança, validações
 │   ├── test_history.py  # gravação e validação do registro
+│   ├── test_rules.py    # validação e leitura das regras
 │   └── test_undo.py     # desfazer
+├── docs/exemplos/       # regras prontas: PARA e Johnny.Decimal
 ├── pyproject.toml       # metadados, dependências e configuração das ferramentas
 ├── uv.lock              # versões travadas das dependências de desenvolvimento
 ├── CLAUDE.md            # guia de arquitetura e regras para o Claude Code
@@ -397,7 +436,7 @@ uv run pytest -k dry_run
 ## Limitações conhecidas
 
 - **A data vem da última modificação**, não da data de criação nem de metadados internos (como EXIF de fotos). Arquivos copiados de outro lugar podem ter a data da cópia.
-- **As categorias são fixas no código.** Ainda não há arquivo de configuração para personalizá-las.
+- **Regras só olham nome e extensão**, não data, tamanho nem conteúdo.
 - **Arquivos ocultos sempre são ignorados**; não há opção para incluí-los.
 - **Testado em macOS e Linux** (pelo CI). **Windows ainda não é suportado:** a movimentação atômica depende de `os.link` sem seguir links simbólicos, recurso que o Python não oferece no Windows.
 

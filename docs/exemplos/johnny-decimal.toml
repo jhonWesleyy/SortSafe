@@ -1,0 +1,38 @@
+# Johnny.Decimal: áreas (10-19, 20-29...) com até dez categorias numeradas cada.
+# Copie para <destino>/sortsafe.toml, adapte e confira com --dry-run.
+versao = 1
+modo = "tipo"   # os números já ordenam; datas viram subpastas só se quiser (modo hibrido)
+
+# 10-19 Administração
+[[regras]]
+pasta = "10-19 Administração/11 Faturas e boletos"
+nome = ["*fatura*", "*boleto*"]
+
+[[regras]]
+pasta = "10-19 Administração/12 Contratos"
+nome = "*contrato*"
+
+[[regras]]
+pasta = "10-19 Administração/13 Impostos"
+nome = ["*imposto*", "*irpf*", "*darf*"]
+
+# 20-29 Estudos
+[[regras]]
+pasta = "20-29 Estudos/21 Livros"
+extensoes = [".epub", ".mobi"]
+
+[[regras]]
+pasta = "20-29 Estudos/22 Artigos"
+nome = ["*artigo*", "*paper*"]
+extensoes = ".pdf"
+
+# Categorias embutidas encaixadas nas áreas.
+[pastas]
+Documentos = "10-19 Administração/19 Outros documentos"
+Planilhas = "10-19 Administração/14 Planilhas"
+Apresentacoes = "20-29 Estudos/23 Apresentações"
+Imagens = "30-39 Mídia/31 Imagens"
+Videos = "30-39 Mídia/32 Vídeos"
+Audio = "30-39 Mídia/33 Áudio"
+Compactados = "90-99 Diversos/91 Compactados"
+Outros = "90-99 Diversos/99 Outros"

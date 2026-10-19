@@ -154,3 +154,10 @@ def test_unreadable_rules_are_rejected(tmp_path: Path, content: bytes) -> None:
     with pytest.raises(OrganizerError) as error:
         load_rules(path, follow_symlinks=True)
     assert str(error.value).startswith(f"Regras inválidas em {path}: ")
+
+
+def test_examples_are_valid() -> None:
+    examples = sorted((Path(__file__).parent.parent / "docs" / "exemplos").glob("*.toml"))
+    assert {path.name for path in examples} == {"para.toml", "johnny-decimal.toml"}
+    for path in examples:
+        assert load_rules(path, follow_symlinks=False).rules
