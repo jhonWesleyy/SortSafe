@@ -1,10 +1,11 @@
+import os
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from sortsafe.core import Mode, OrganizerError
-from sortsafe.rules import parse_rules
+from sortsafe.rules import MAX_RULES_SIZE, find_rules, load_rules, parse_rules
 
 RULES_PATH = Path("/x/sortsafe.toml")
 PREFIX = "Regras inválidas em /x/sortsafe.toml: "
@@ -89,3 +90,67 @@ def test_boolean_version_is_rejected() -> None:
     with pytest.raises(OrganizerError) as error:
         parse_rules({"versao": True}, RULES_PATH)
     assert str(error.value) == PREFIX + "versao: só a versão 1 é aceita"
+
+
+def test_find_rules_uses_destination_file(tmp_path: Path) -> None:
+    (tmp_path / "sortsafe.toml").write_text("versao = 1\n")
+    rules = find_rules(tmp_path, None)
+    assert rules is not None
+    assert rules.path == tmp_path / "sortsafe.toml"
+
+
+def test_find_rules_without_file_returns_none(tmp_path: Path) -> None:
+    assert find_rules(tmp_path, None) is None
+
+
+def test_explicit_rules_win_over_destination(tmp_path: Path) -> None:
+    (tmp_path / "sortsafe.toml").write_text('versao = 1\nmodo = "data"\n')
+    explicit = tmp_path / "outras.toml"
+    explicit.write_text('versao = 1\nmodo = "tipo"\n')
+    rules = find_rules(tmp_path, explicit)
+    assert rules is not None
+    assert rules.mode is Mode.TYPE
+
+
+def test_missing_explicit_rules_are_rejected(tmp_path: Path) -> None:
+    with pytest.raises(OrganizerError, match="Arquivo de regras não encontrado:"):
+        find_rules(tmp_path, tmp_path / "nao-existe.toml")
+
+
+def test_destination_rules_symlink_is_rejected(tmp_path: Path) -> None:
+    real = tmp_path / "real.toml"
+    real.write_text("versao = 1\n")
+    destination = tmp_path / "destination"
+    destination.mkdir()
+    link = destination / "sortsafe.toml"
+    link.symlink_to(real)
+    with pytest.raises(OrganizerError, match="link simbólico"):
+        find_rules(destination, None)
+    assert find_rules(destination, link) is not None
+
+
+def test_rules_directory_is_rejected(tmp_path: Path) -> None:
+    (tmp_path / "sortsafe.toml").mkdir()
+    with pytest.raises(OrganizerError, match="não é um arquivo comum"):
+        find_rules(tmp_path, None)
+
+
+def test_rules_fifo_is_rejected(tmp_path: Path) -> None:
+    os.mkfifo(tmp_path / "sortsafe.toml")
+    with pytest.raises(OrganizerError, match="não é um arquivo comum"):
+        find_rules(tmp_path, None)
+
+
+def test_large_rules_file_is_rejected(tmp_path: Path) -> None:
+    (tmp_path / "sortsafe.toml").write_bytes(b"#" * (MAX_RULES_SIZE + 1))
+    with pytest.raises(OrganizerError, match="maior que 1 MiB"):
+        find_rules(tmp_path, None)
+
+
+@pytest.mark.parametrize("content", [b"\xff", b"versao = "])
+def test_unreadable_rules_are_rejected(tmp_path: Path, content: bytes) -> None:
+    path = tmp_path / "regras.toml"
+    path.write_bytes(content)
+    with pytest.raises(OrganizerError) as error:
+        load_rules(path, follow_symlinks=True)
+    assert str(error.value).startswith(f"Regras inválidas em {path}: ")
