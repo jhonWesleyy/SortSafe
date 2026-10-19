@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from sortsafe.core import Mode, OrganizerError, OrganizerOptions, organize
-from sortsafe.history import load_pending_run, mark_undone
+from sortsafe.history import index_dir, load_pending_run, mark_undone
 
 
 def _source_with(tmp_path: Path, *names: str) -> tuple[Path, Path]:
@@ -105,7 +105,17 @@ def _header(run_id: str, source: Path, destination: Path) -> dict[str, Any]:
     }
 
 
+def _write_index(run_id: str, source: Path, destination: Path) -> None:
+    folder = index_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    entry = {"id": run_id, "origem": str(source), "destino": str(destination)}
+    (folder / f"{run_id}.json").write_text(json.dumps(entry) + "\n", encoding="utf-8")
+    os.chmod(folder / f"{run_id}.json", 0o600)
+
+
 def _write_record(destination: Path, run_id: str, lines: list[dict[str, Any]]) -> Path:
+    header = lines[0]
+    _write_index(run_id, Path(header["origem"]), Path(header["destino"]))
     folder = destination / ".sortsafe" / "execucoes"
     folder.mkdir(parents=True, exist_ok=True)
     os.chmod(destination / ".sortsafe", 0o700)
@@ -228,3 +238,53 @@ def test_mark_undone_moves_stack_back(tmp_path: Path) -> None:
     }
     previous = load_pending_run(destination)
     assert previous is not None and previous.run_id == OLD_ID
+
+
+def test_organize_registers_run_in_index(tmp_path: Path) -> None:
+    source, destination = _source_with(tmp_path, "a.txt")
+    organize(OrganizerOptions(source, destination, Mode.TYPE), progress=False)
+    run_id = _lines(_records(destination)[0])[0]["id"]
+    entry = index_dir() / f"{run_id}.json"
+    assert json.loads(entry.read_text(encoding="utf-8")) == {
+        "id": run_id,
+        "origem": str(source.resolve()),
+        "destino": str(destination.resolve()),
+    }
+    assert stat.S_IMODE(entry.stat().st_mode) == 0o600
+    assert stat.S_IMODE(index_dir().stat().st_mode) == 0o700
+
+
+def test_index_dir_follows_xdg_state_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    assert index_dir() == tmp_path / "sortsafe" / "execucoes"
+
+
+def test_load_pending_run_rejects_record_missing_from_index(tmp_path: Path) -> None:
+    source, destination = _dirs(tmp_path)
+    _write_record(destination, OLD_ID, _valid_lines(OLD_ID, source, destination))
+    (index_dir() / f"{OLD_ID}.json").unlink()
+    with pytest.raises(OrganizerError, match="índice"):
+        load_pending_run(destination)
+
+
+def test_load_pending_run_rejects_forged_origin(tmp_path: Path) -> None:
+    source, destination = _dirs(tmp_path)
+    _write_record(destination, OLD_ID, _valid_lines(OLD_ID, source, destination))
+    forged = tmp_path / "home" / ".ssh"
+    lines = [
+        _header(OLD_ID, forged, destination),
+        {"tipo": "movido", "de": str(forged / "authorized_keys"), "para": str(destination / "x")},
+    ]
+    record = destination / ".sortsafe" / "execucoes" / f"{OLD_ID}.jsonl"
+    record.write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+    with pytest.raises(OrganizerError, match="índice"):
+        load_pending_run(destination)
+
+
+def test_load_pending_run_rejects_malformed_run_id(tmp_path: Path) -> None:
+    source, destination = _dirs(tmp_path)
+    lines = _valid_lines(OLD_ID, source, destination)
+    lines[0]["id"] = "../../fora"
+    _write_record(destination, OLD_ID, lines)
+    with pytest.raises(OrganizerError, match="identificador"):
+        load_pending_run(destination)

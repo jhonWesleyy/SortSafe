@@ -150,7 +150,7 @@ def test_undo_after_interrupted_organize(tmp_path: Path, monkeypatch: pytest.Mon
     monkeypatch.setattr(core, "move_without_overwrite", interrupt_on_b)
     with pytest.raises(KeyboardInterrupt):
         organize(OrganizerOptions(source, destination, Mode.TYPE), progress=False)
-    monkeypatch.undo()
+    monkeypatch.setattr(core, "move_without_overwrite", original)
     summary = undo(destination, progress=False)
     assert summary.returned == 1
     assert sorted(p.name for p in source.iterdir()) == ["a.txt", "b.txt"]

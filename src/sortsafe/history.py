@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import stat
 from dataclasses import dataclass
 from datetime import datetime
@@ -17,7 +18,19 @@ if TYPE_CHECKING:
     from sortsafe.core import Mode
 
 RECORDS_DIR = Path(".sortsafe") / "execucoes"
+INDEX_DIR = Path("sortsafe") / "execucoes"
 VERSION = 1
+RUN_ID_PATTERN = re.compile(r"\d{8}-\d{6}-[0-9a-f]{6}")
+
+
+def index_dir() -> Path:
+    """Pasta do índice de execuções, fora do destino: $XDG_STATE_HOME/sortsafe/execucoes.
+
+    O índice prova que um registro foi criado por este usuário nesta máquina; sem ele, um
+    registro forjado num disco externo que ignora donos passaria nas checagens de permissão.
+    """
+    state = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
+    return Path(state) / INDEX_DIR
 
 
 def new_run_id(now: datetime) -> str:
@@ -29,10 +42,10 @@ def new_run_id(now: datetime) -> str:
     return f"{now:%Y%m%d-%H%M%S}-{now.microsecond:06x}"
 
 
-def _make_private_dirs(destination: Path) -> Path:
-    """Cria .sortsafe/execucoes com modo 0o700, recusando pastas que sejam link simbólico."""
-    current = destination
-    for part in RECORDS_DIR.parts:
+def _make_private_dirs(base: Path, relative: Path) -> Path:
+    """Cria `relative` dentro de `base` com modo 0o700, recusando pastas que sejam links."""
+    current = base
+    for part in relative.parts:
         current = current / part
         try:
             os.mkdir(current, 0o700)
@@ -62,16 +75,25 @@ class RunRecorder:
         """Cria o registro e grava o cabeçalho, se ainda não foi criado."""
         if self._file is not None:
             return
-        folder = _make_private_dirs(self._destination)
+        folder = _make_private_dirs(self._destination, RECORDS_DIR)
+        index = index_dir()
+        index.parent.parent.mkdir(parents=True, exist_ok=True)
+        index = _make_private_dirs(index.parent.parent, INDEX_DIR)
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
         while True:
             now = datetime.now().astimezone()
             run_id = new_run_id(now)
             try:
-                fd = os.open(folder / f"{run_id}.jsonl", flags, 0o600)
+                # O índice vem antes do registro: uma entrada sem registro é inofensiva, mas um
+                # registro sem entrada bloquearia o desfazer.
+                index_fd = os.open(index / f"{run_id}.json", flags, 0o600)
             except FileExistsError:
                 continue  # Mesmo microssegundo de outra execução: tenta de novo.
             break
+        entry = {"id": run_id, "origem": str(self._source), "destino": str(self._destination)}
+        with open(index_fd, "w", encoding="utf-8") as index_file:
+            index_file.write(json.dumps(entry) + "\n")
+        fd = os.open(folder / f"{run_id}.jsonl", flags, 0o600)
         self._file = open(fd, "w", encoding="utf-8")
         self._write(
             {
@@ -179,7 +201,7 @@ def _parse(path: Path, entries: list[dict[str, object]], destination: Path) -> R
     if header.get("destino") != str(destination):
         raise _refuse(path, "o registro pertence a outro destino")
     run_id = header.get("id")
-    if not isinstance(run_id, str):
+    if not isinstance(run_id, str) or not RUN_ID_PATTERN.fullmatch(run_id) or run_id != path.stem:
         raise _refuse(path, "identificador inválido")
     source = _path_in(path, header, "origem")
     moves: list[tuple[Path, Path]] = []
@@ -202,7 +224,25 @@ def _parse(path: Path, entries: list[dict[str, object]], destination: Path) -> R
             created_dirs.append(folder)
         elif kind != "desfeita":
             raise _refuse(path, f"tipo de linha desconhecido: {kind!r}")
+    _check_index(path, run_id, source, destination)
     return RunRecord(path, run_id, source, destination, moves, created_dirs)
+
+
+def _check_index(path: Path, run_id: str, source: Path, destination: Path) -> None:
+    """Exige uma entrada no índice local com a mesma origem e o mesmo destino."""
+    index = index_dir()
+    try:
+        for folder in (index.parent, index):
+            info = os.lstat(folder)
+            _check_private(folder, info)
+            if not stat.S_ISDIR(info.st_mode):
+                raise _refuse(folder, "não é uma pasta")
+        entries = _read_entries(index / f"{run_id}.json")
+    except FileNotFoundError as exc:
+        raise _refuse(path, "a execução não consta no índice deste usuário") from exc
+    expected = {"id": run_id, "origem": str(source), "destino": str(destination)}
+    if entries != [expected]:
+        raise _refuse(path, "o registro não confere com o índice deste usuário")
 
 
 def load_pending_run(destination: Path) -> RunRecord | None:

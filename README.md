@@ -233,7 +233,7 @@ Como funciona:
 - **Origem apagada?** Ela é recriada.
 - **Organizações interrompidas** (Ctrl+C, queda de energia) também podem ser desfeitas no que chegou a ser movido.
 
-Cada organização real grava um registro em `<destino>/.sortsafe/execucoes/` (simulações e execuções sem nenhum arquivo movido não gravam). Organizações feitas com versões anteriores a este recurso não têm registro e não podem ser desfeitas.
+Cada organização real grava um registro em `<destino>/.sortsafe/execucoes/` (simulações e execuções sem nenhum arquivo movido não gravam). Organizações feitas com versões anteriores a este recurso não têm registro e não podem ser desfeitas. Como o desfazer também confere cada execução num índice guardado na sua conta (`~/.local/state/sortsafe/`), só é possível desfazer organizações feitas **por você, neste computador**.
 
 > **Dica:** como na organização, rode primeiro com `--dry-run` para conferir para onde cada arquivo vai voltar.
 
@@ -255,7 +255,7 @@ Mover arquivos é uma operação que não perdoa erros. Estas são as regras que
 8. **Não segue links simbólicos plantados no destino.** Se `sortsafe.log` for um link, a execução é recusada antes de mover qualquer arquivo; se uma subpasta de categoria (como `Documentos/`) for um link, os arquivos destinados a ela não são movidos e a falha é registrada. Assim, ninguém consegue desviar seus arquivos ou fazer o log escrever em outro arquivo.
 9. **O log não pode ser forjado por nomes de arquivo.** Caracteres de controle em nomes (como quebras de linha) são escapados (`\n`) antes de irem para o log.
 10. **Toda organização pode ser desfeita**, com as mesmas garantias: o desfazer nunca sobrescreve e não segue links simbólicos plantados no destino.
-11. **O registro do desfazer não pode ser usado para mover arquivos para outros lugares.** A pasta `.sortsafe/` é criada só para o seu usuário (`0700`, arquivos `0600`), e o desfazer recusa registros que sejam links simbólicos, pertençam a outro usuário ou possam ser alterados por outros. Cada arquivo só pode voltar **diretamente** para a origem registrada e só pode sair de **dentro** do destino; uma única linha fora dessas regras invalida o registro inteiro.
+11. **O registro do desfazer não pode ser usado para mover arquivos para outros lugares.** A pasta `.sortsafe/` é criada só para o seu usuário (`0700`, arquivos `0600`), e o desfazer recusa registros que sejam links simbólicos, pertençam a outro usuário ou possam ser alterados por outros. Cada arquivo só pode voltar **diretamente** para a origem registrada e só pode sair de **dentro** do destino; uma única linha fora dessas regras invalida o registro inteiro. Além disso, cada execução precisa constar num índice privado guardado na sua conta (fora do destino), então um registro forjado — por exemplo, num disco externo preparado em outro computador — é recusado.
 
 <details>
 <summary><strong>Como a movimentação atômica funciona</strong></summary>
