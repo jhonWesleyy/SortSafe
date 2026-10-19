@@ -127,7 +127,7 @@ def test_undo_roundtrips_unusual_names(tmp_path: Path) -> None:
     except OSError:
         pass  # Sistemas como o APFS recusam nomes que não são UTF-8.
     for name in names:
-        (source / name).write_text(name)
+        (source / name).write_bytes(os.fsencode(name))
     destination = tmp_path / "destination"
     organize(OrganizerOptions(source, destination, Mode.TYPE), progress=False)
     assert not any(source.iterdir())
