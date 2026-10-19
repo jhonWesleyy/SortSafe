@@ -304,3 +304,83 @@ def test_make_real_dirs_returns_only_created_folders(tmp_path: Path) -> None:
 def test_collision_safe_path_avoids_dangling_symlink(tmp_path: Path) -> None:
     (tmp_path / "a.txt").symlink_to(tmp_path / "sumiu")
     assert collision_safe_path(tmp_path / "a.txt", set()) == tmp_path / "a (1).txt"
+
+
+INVOICE_RULES = 'versao = 1\n[[regras]]\npasta = "Finanças/Faturas"\nnome = "*fatura*"\n'
+
+
+def test_rules_choose_folder_in_type_and_hybrid_modes(tmp_path: Path) -> None:
+    source, typed = _source_with(tmp_path, "fatura.pdf")
+    typed.mkdir()
+    (typed / "sortsafe.toml").write_text(INVOICE_RULES)
+    summary = organize(OrganizerOptions(source, typed, Mode.TYPE), progress=False)
+    assert (typed / "Finanças" / "Faturas" / "fatura.pdf").exists()
+    assert summary.rules == typed.resolve() / "sortsafe.toml"
+
+    hybrid = tmp_path / "hybrid"
+    hybrid.mkdir()
+    (hybrid / "sortsafe.toml").write_text(INVOICE_RULES)
+    _set_mtime(source / "fatura (2).pdf", 2024, 3)
+    organize(OrganizerOptions(source, hybrid, Mode.HYBRID), progress=False)
+    assert (hybrid / "Finanças" / "Faturas" / "2024" / "03" / "fatura (2).pdf").exists()
+
+
+def test_mode_precedence(tmp_path: Path) -> None:
+    source, destination = _source_with(tmp_path, "a.txt")
+    _set_mtime(source / "a.txt", 2024, 3)
+    destination.mkdir()
+    (destination / "sortsafe.toml").write_text('versao = 1\nmodo = "tipo"\n')
+    organize(OrganizerOptions(source, destination, None), progress=False)
+    assert (destination / "Documentos" / "a.txt").exists()
+
+    _set_mtime(source / "b.txt", 2024, 3)
+    organize(OrganizerOptions(source, destination, Mode.HYBRID), progress=False)
+    assert (destination / "Documentos" / "2024" / "03" / "b.txt").exists()
+
+    _set_mtime(source / "c.txt", 2024, 3)
+    other = tmp_path / "other"
+    organize(OrganizerOptions(source, other, None), progress=False)
+    assert (other / "Documentos" / "2024" / "03" / "c.txt").exists()
+
+
+def test_explicit_rules_with_date_mode_are_rejected(tmp_path: Path) -> None:
+    source, destination = _source_with(tmp_path, "a.txt")
+    rules = tmp_path / "regras.toml"
+    rules.write_text(INVOICE_RULES)
+    options = OrganizerOptions(source, destination, Mode.DATE, rules_path=rules)
+    with pytest.raises(OrganizerError, match="As regras não se aplicam ao modo data."):
+        organize(options, progress=False)
+    assert (source / "a.txt").exists()
+
+
+def test_destination_rules_are_ignored_in_date_mode(tmp_path: Path) -> None:
+    source, destination = _source_with(tmp_path, "fatura.pdf")
+    _set_mtime(source / "fatura.pdf", 2024, 3)
+    destination.mkdir()
+    (destination / "sortsafe.toml").write_text(INVOICE_RULES)
+    summary = organize(OrganizerOptions(source, destination, Mode.DATE), progress=False)
+    assert (destination / "2024" / "03" / "fatura.pdf").exists()
+    assert summary.rules is None
+    log = (destination / "sortsafe.log").read_text(encoding="utf-8")
+    assert "Regras de" in log and "ignoradas no modo data" in log
+
+
+def test_invalid_rules_leave_destination_untouched(tmp_path: Path) -> None:
+    source, destination = _source_with(tmp_path, "a.txt")
+    rules = tmp_path / "regras.toml"
+    rules.write_text("versao = 2\n")
+    options = OrganizerOptions(source, destination, Mode.TYPE, True, rules_path=rules)
+    with pytest.raises(OrganizerError, match="Regras inválidas"):
+        organize(options, progress=False)
+    assert not destination.exists()
+
+
+def test_log_records_rules(tmp_path: Path) -> None:
+    source, destination = _source_with(tmp_path, "a.txt")
+    rules = tmp_path / "regras.toml"
+    rules.write_text(INVOICE_RULES)
+    options = OrganizerOptions(source, destination, Mode.TYPE, True, rules_path=rules)
+    organize(options, progress=False)
+    organize(OrganizerOptions(source, tmp_path / "plain", Mode.TYPE, True), progress=False)
+    assert f"regras={rules.resolve()}" in (destination / "sortsafe.log").read_text("utf-8")
+    assert "regras=nenhuma" in (tmp_path / "plain" / "sortsafe.log").read_text("utf-8")

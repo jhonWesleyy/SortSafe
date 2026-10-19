@@ -201,3 +201,18 @@ def test_undo_reports_mark_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert summary.returned == 1
     assert summary.mark_error is not None and "No space left" in summary.mark_error
     assert (source / "a.txt").exists()
+
+
+def test_undo_after_run_with_rules(tmp_path: Path) -> None:
+    source, destination = tmp_path / "source", tmp_path / "destination"
+    source.mkdir()
+    destination.mkdir()
+    (source / "a.txt").write_text("a")
+    (destination / "sortsafe.toml").write_text(
+        'versao = 1\n[[regras]]\npasta = "A/B"\nextensoes = ".txt"\n'
+    )
+    organize(OrganizerOptions(source, destination, Mode.TYPE), progress=False)
+    assert (destination / "A" / "B" / "a.txt").exists()
+    undo(destination, progress=False)
+    assert (source / "a.txt").exists()
+    assert not (destination / "A").exists()

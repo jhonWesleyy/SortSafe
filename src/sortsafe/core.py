@@ -12,6 +12,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from sortsafe.rules import Rules
 
 
 class Mode(StrEnum):
@@ -24,8 +28,9 @@ class Mode(StrEnum):
 class OrganizerOptions:
     source: Path
     destination: Path
-    mode: Mode
+    mode: Mode | None
     dry_run: bool = False
+    rules_path: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -34,6 +39,7 @@ class RunSummary:
     moved: int
     skipped: int
     failed: int
+    rules: Path | None = None
 
 
 EXTENSION_TYPES: dict[str, str] = {
@@ -97,15 +103,16 @@ def _category(path: Path) -> str:
     return EXTENSION_TYPES.get(path.suffix.lower(), "Outros")
 
 
-def _target_for(path: Path, destination: Path, mode: Mode) -> Path:
+def _target_for(path: Path, destination: Path, mode: Mode, rules: Rules | None) -> Path:
     date = datetime.fromtimestamp(path.stat().st_mtime)
+    category = rules.folder_for(path.name) if rules else (_category(path),)
     parts: tuple[str, ...]
     if mode is Mode.TYPE:
-        parts = (_category(path),)
+        parts = category
     elif mode is Mode.DATE:
         parts = (str(date.year), f"{date.month:02d}")
     else:
-        parts = (_category(path), str(date.year), f"{date.month:02d}")
+        parts = (*category, str(date.year), f"{date.month:02d}")
     return destination.joinpath(*parts, path.name)
 
 
@@ -234,8 +241,17 @@ def organize(options: OrganizerOptions, *, progress: bool = True) -> RunSummary:
     """Organiza arquivos diretamente dentro da origem; subpastas e ocultos não são percorridos."""
     # Import local: history importa de core.
     from sortsafe.history import RunRecorder
+    from sortsafe.rules import find_rules
 
     source, destination = validate_paths(options.source, options.destination)
+    # Regras inválidas recusam a execução antes de criar ou mover qualquer coisa.
+    rules = find_rules(destination, options.rules_path)
+    mode = options.mode or (rules.mode if rules else None) or Mode.HYBRID
+    ignored_rules: Path | None = None
+    if mode is Mode.DATE and rules:
+        if options.rules_path is not None:
+            raise OrganizerError("As regras não se aplicam ao modo data.")
+        ignored_rules, rules = rules.path, None
     destination.mkdir(parents=True, exist_ok=True)
     logger = configure_log(destination)
     files = sorted(
@@ -246,14 +262,17 @@ def organize(options: OrganizerOptions, *, progress: bool = True) -> RunSummary:
     moved = skipped = failed = 0
     # Alvos já previstos no dry-run, já que nada é movido e exists() não os enxerga.
     simulated: set[Path] = set()
-    recorder = RunRecorder(source, destination, options.mode)
+    recorder = RunRecorder(source, destination, mode)
     logger.info(
-        "Início: origem=%s destino=%s modo=%s dry_run=%s",
+        "Início: origem=%s destino=%s modo=%s dry_run=%s regras=%s",
         source,
         destination,
-        options.mode,
+        mode,
         options.dry_run,
+        rules.path if rules else "nenhuma",
     )
+    if ignored_rules:
+        logger.info("Regras de %s ignoradas no modo data.", ignored_rules)
     try:
         if files and not options.dry_run:
             # Sem histórico não há desfazer: recusa a execução antes de mover qualquer arquivo.
@@ -265,7 +284,7 @@ def organize(options: OrganizerOptions, *, progress: bool = True) -> RunSummary:
                 ) from exc
         for index, item in enumerate(files, start=1):
             try:
-                target = _target_for(item, destination, options.mode)
+                target = _target_for(item, destination, mode, rules)
                 if options.dry_run:
                     target = collision_safe_path(target, simulated)
                     simulated.add(target)
@@ -299,7 +318,13 @@ def organize(options: OrganizerOptions, *, progress: bool = True) -> RunSummary:
         )
         recorder.close()
         close_log(logger)
-    return RunSummary(total=total, moved=moved, skipped=skipped, failed=failed)
+    return RunSummary(
+        total=total,
+        moved=moved,
+        skipped=skipped,
+        failed=failed,
+        rules=rules.path if rules else None,
+    )
 
 
 def show_progress(current: int, total: int, width: int = 30) -> None:
