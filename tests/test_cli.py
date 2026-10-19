@@ -95,3 +95,103 @@ def test_help_explains_each_mode(
     assert "tipo: Categoria/" in out
     assert "data: AAAA/MM/" in out
     assert "hibrido: Categoria/AAAA/MM/ (padrão)" in out
+
+
+def _organize_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
+    source, destination = tmp_path / "source", tmp_path / "destination"
+    source.mkdir()
+    (source / "a.txt").write_text("a")
+    argv = ["sortsafe", "--origem", str(source), "--destino", str(destination), "--modo", "tipo"]
+    monkeypatch.setattr(sys, "argv", argv)
+    assert main() == 0
+    return source, destination
+
+
+def _undo_argv(monkeypatch: pytest.MonkeyPatch, *args: str) -> None:
+    monkeypatch.setattr(sys, "argv", ["sortsafe", "desfazer", *args])
+
+
+def test_cli_undo_returns_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source, destination = _organize_one(tmp_path, monkeypatch)
+    capsys.readouterr()
+    _undo_argv(monkeypatch, "--destino", str(destination))
+    assert main() == 0
+    out = capsys.readouterr().out
+    assert "Desfeito: 1 arquivos devolvidos, 0 não encontrados, 0 falhas." in out
+    assert f"Origem: {source.resolve()}" in out
+    assert f"Log: {destination.resolve() / 'sortsafe.log'}" in out
+    assert (source / "a.txt").exists()
+
+
+def test_cli_undo_twice_with_single_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, destination = _organize_one(tmp_path, monkeypatch)
+    _undo_argv(monkeypatch, "--destino", str(destination))
+    assert main() == 0
+    capsys.readouterr()
+    assert main() == 2
+    assert "Nada para desfazer em" in capsys.readouterr().err
+
+
+def test_cli_undo_reports_missing_with_code_1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, destination = _organize_one(tmp_path, monkeypatch)
+    (destination / "Documentos" / "a.txt").unlink()
+    capsys.readouterr()
+    _undo_argv(monkeypatch, "--destino", str(destination))
+    assert main() == 1
+    out = capsys.readouterr().out
+    assert "Desfeito: 0 arquivos devolvidos, 1 não encontrados, 0 falhas." in out
+    assert "Não encontrado: " in out
+
+
+def test_cli_undo_accepts_relative_destination(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source, _ = _organize_one(tmp_path, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    _undo_argv(monkeypatch, "--destino", "destination/")
+    assert main() == 0
+    assert (source / "a.txt").exists()
+
+
+def test_cli_undo_dry_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, destination = _organize_one(tmp_path, monkeypatch)
+    capsys.readouterr()
+    _undo_argv(monkeypatch, "--destino", str(destination), "--dry-run")
+    assert main() == 0
+    assert "Simulação: 1 arquivos seriam devolvidos, 0 não encontrados." in capsys.readouterr().out
+    assert (destination / "Documentos" / "a.txt").exists()
+
+
+def test_cli_undo_asks_for_destination(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _undo_argv(monkeypatch)
+    monkeypatch.setattr("builtins.input", _raise_eof)
+    assert main() == 130
+    assert "Operação cancelada." in capsys.readouterr().err
+
+
+def test_cli_help_mentions_undo(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["sortsafe", "--help"])
+    with pytest.raises(SystemExit) as exit_info:
+        main()
+    assert exit_info.value.code == 0
+    assert "sortsafe desfazer --destino PASTA" in " ".join(capsys.readouterr().out.split())
+
+
+def test_cli_undo_help(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    _undo_argv(monkeypatch, "--help")
+    with pytest.raises(SystemExit) as exit_info:
+        main()
+    assert exit_info.value.code == 0
+    assert "usage: sortsafe desfazer" in capsys.readouterr().out

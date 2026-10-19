@@ -24,6 +24,7 @@
 - [Uso](#uso)
 - [Modos de organização](#modos-de-organização)
 - [Categorias de arquivo](#categorias-de-arquivo)
+- [Desfazer uma organização](#desfazer-uma-organização)
 - [Garantias de segurança](#garantias-de-segurança)
 - [Log de execução](#log-de-execução)
 - [Códigos de saída](#códigos-de-saída)
@@ -49,6 +50,7 @@ Ele foi pensado para ser **seguro por padrão**: tem modo de simulação, não e
 |---|---|
 | 🧭 **Três modos** | Organize por tipo, por ano/mês ou pelos dois combinados |
 | 🔍 **Simulação (`--dry-run`)** | Veja exatamente o que aconteceria, sem mover nada |
+| ↩️ **Desfazer** | `sortsafe desfazer` devolve os arquivos para onde estavam, uma execução por vez |
 | 🛡️ **Nunca sobrescreve** | Colisões viram `arquivo (1).ext`, `arquivo (2).ext`... — com garantia atômica |
 | 📝 **Log persistente** | Toda execução fica registrada em `sortsafe.log` no destino |
 | 💬 **Modo interativo** | Se você omitir os caminhos, o programa pergunta |
@@ -83,6 +85,7 @@ Organizados/
 ├── Imagens/2024/03/ferias.jpg
 ├── Outros/2025/01/instalador.dmg
 ├── Planilhas/2024/11/orcamento.xlsx
+├── .sortsafe/         ← registro usado pelo desfazer
 └── sortsafe.log
 ```
 
@@ -145,6 +148,7 @@ sortsafe [--origem ORIGEM] [--destino DESTINO] [--modo {tipo,data,hibrido}] [--d
 | `--modo MODO` | `tipo`, `data` ou `hibrido` | `hibrido` |
 | `--dry-run` | Simula: mostra e registra no log, mas não move nada | desativado |
 | `--version` | Mostra a versão | |
+| `desfazer` | Subcomando que reverte a última organização (veja [Desfazer](#desfazer-uma-organização)) | |
 | `-h`, `--help` | Mostra a ajuda | |
 
 ### Exemplos
@@ -204,6 +208,35 @@ A categoria é definida pela extensão, sem diferenciar maiúsculas de minúscul
 
 Para adicionar ou mudar categorias, edite o dicionário `EXTENSION_TYPES` em [`src/sortsafe/core.py`](src/sortsafe/core.py).
 
+## Desfazer uma organização
+
+Não gostou do resultado? Devolva os arquivos para a origem:
+
+```text
+$ sortsafe desfazer --destino ~/Organizados
+Desfeito: 7 arquivos devolvidos, 0 não encontrados, 0 falhas.
+Origem: /Users/voce/Downloads
+Log: /Users/voce/Organizados/sortsafe.log
+```
+
+| Opção | Descrição | Padrão |
+|---|---|---|
+| `--destino PASTA` | Pasta de destino da organização a desfazer | perguntado no terminal |
+| `--dry-run` | Mostra e registra no log o que seria devolvido, sem mover nada | desativado |
+
+Como funciona:
+
+- **Funciona como uma pilha.** Cada `sortsafe desfazer` reverte a organização mais recente ainda não desfeita naquele destino; repetir o comando volta mais um passo. Quando não há mais nada, a resposta é `Nada para desfazer em ...`.
+- **Nunca sobrescreve.** Se já existir um arquivo com o mesmo nome na origem, o devolvido vira `contrato (1).pdf`.
+- **Arquivos que sumiram são pulados.** Se você apagou, moveu ou renomeou um arquivo no destino depois de organizar, ele é listado como `Não encontrado` e os demais são devolvidos normalmente. Arquivos **editados** depois de organizados são devolvidos com o conteúdo novo.
+- **Pastas vazias são removidas** apenas se foram criadas por aquela organização; pastas que já existiam no destino ficam.
+- **Origem apagada?** Ela é recriada.
+- **Organizações interrompidas** (Ctrl+C, queda de energia) também podem ser desfeitas no que chegou a ser movido.
+
+Cada organização real grava um registro em `<destino>/.sortsafe/execucoes/` (simulações e execuções sem nenhum arquivo movido não gravam). Organizações feitas com versões anteriores a este recurso não têm registro e não podem ser desfeitas.
+
+> **Dica:** como na organização, rode primeiro com `--dry-run` para conferir para onde cada arquivo vai voltar.
+
 ## Garantias de segurança
 
 Mover arquivos é uma operação que não perdoa erros. Estas são as regras que o SortSafe segue — todas cobertas por testes automatizados:
@@ -221,6 +254,8 @@ Mover arquivos é uma operação que não perdoa erros. Estas são as regras que
 7. **Links simbólicos são movidos como links**, sem copiar o conteúdo para onde apontam.
 8. **Não segue links simbólicos plantados no destino.** Se `sortsafe.log` for um link, a execução é recusada antes de mover qualquer arquivo; se uma subpasta de categoria (como `Documentos/`) for um link, os arquivos destinados a ela não são movidos e a falha é registrada. Assim, ninguém consegue desviar seus arquivos ou fazer o log escrever em outro arquivo.
 9. **O log não pode ser forjado por nomes de arquivo.** Caracteres de controle em nomes (como quebras de linha) são escapados (`\n`) antes de irem para o log.
+10. **Toda organização pode ser desfeita**, com as mesmas garantias: o desfazer nunca sobrescreve e não segue links simbólicos plantados no destino.
+11. **O registro do desfazer não pode ser usado para mover arquivos para outros lugares.** A pasta `.sortsafe/` é criada só para o seu usuário (`0700`, arquivos `0600`), e o desfazer recusa registros que sejam links simbólicos, pertençam a outro usuário ou possam ser alterados por outros. Cada arquivo só pode voltar **diretamente** para a origem registrada e só pode sair de **dentro** do destino; uma única linha fora dessas regras invalida o registro inteiro.
 
 <details>
 <summary><strong>Como a movimentação atômica funciona</strong></summary>
@@ -268,6 +303,8 @@ O log é útil para conferir uma simulação, auditar o que foi movido e encontr
 | `2` | Erro de validação: caminho inválido, inexistente ou não informado |
 | `130` | Cancelado pelo usuário (`Ctrl+C` / `Ctrl+D`) |
 
+No `sortsafe desfazer`, o código `1` também indica arquivos não encontrados, e o `2` também indica que não há nada para desfazer ou que o registro é inválido.
+
 Mensagens de erro são escritas em `stderr`, e a barra de progresso só aparece quando a saída é um terminal — então redirecionar a saída para um arquivo produz apenas o resumo.
 
 ## Como funciona
@@ -300,6 +337,8 @@ flowchart TD
 | `_target_for` | Calcula o caminho de destino conforme o modo e a data de modificação |
 | `move_without_overwrite` | Move de forma atômica, recusando substituir arquivos |
 | `collision_safe_path` | No dry-run, prevê o nome livre — considerando também os arquivos já simulados no mesmo lote |
+| `history.RunRecorder` / `load_pending_run` | Grava o registro JSON Lines de cada execução e o lê e valida no desfazer |
+| `undo(destination, *, dry_run, progress)` | Ponto de entrada do desfazer; devolve um `UndoSummary` |
 | `EXTENSION_TYPES` | Mapa de extensão → categoria |
 
 ## Estrutura do projeto
@@ -309,12 +348,16 @@ SortSafe/
 ├── src/sortsafe/
 │   ├── __init__.py      # versão do pacote
 │   ├── cli.py           # interface de linha de comando
-│   └── core.py          # lógica de organização (independente da CLI)
+│   ├── core.py          # lógica de organização (independente da CLI)
+│   ├── history.py       # registro estruturado de cada execução
+│   └── undo.py          # lógica do desfazer
 ├── .github/workflows/
 │   └── ci.yml           # integração contínua (Linux e macOS)
 ├── tests/
 │   ├── test_cli.py      # códigos de saída, mensagens, prompts
-│   └── test_core.py     # modos, colisões, segurança, validações
+│   ├── test_core.py     # modos, colisões, segurança, validações
+│   ├── test_history.py  # gravação e validação do registro
+│   └── test_undo.py     # desfazer
 ├── pyproject.toml       # metadados, dependências e configuração das ferramentas
 ├── uv.lock              # versões travadas das dependências de desenvolvimento
 ├── CLAUDE.md            # guia de arquitetura e regras para o Claude Code
