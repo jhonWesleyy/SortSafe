@@ -94,7 +94,8 @@ def test_help_explains_each_mode(
     out = " ".join(capsys.readouterr().out.split())
     assert "tipo: Categoria/" in out
     assert "data: AAAA/MM/" in out
-    assert "hibrido: Categoria/AAAA/MM/ (padrão)" in out
+    assert "hibrido: Categoria/AAAA/MM/ (padrão, se as regras não definirem outro)" in out
+    assert "--regras" in out
 
 
 def _organize_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
@@ -212,3 +213,45 @@ def test_cli_undo_warns_when_mark_fails(
     captured = capsys.readouterr()
     assert "Desfeito: 1 arquivos devolvidos, 0 não encontrados, 0 falhas." in captured.out
     assert "Aviso: não foi possível marcar a execução como desfeita" in captured.err
+
+
+def _rules_argv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rules: str | None) -> Path:
+    source, destination = tmp_path / "source", tmp_path / "destination"
+    source.mkdir()
+    (source / "fatura.pdf").write_text("f")
+    argv = ["sortsafe", "--origem", str(source), "--destino", str(destination), "--modo", "tipo"]
+    if rules is not None:
+        path = tmp_path / "regras.toml"
+        path.write_text(rules)
+        argv += ["--regras", str(path)]
+    monkeypatch.setattr(sys, "argv", argv)
+    return destination
+
+
+def test_cli_rules_option_and_summary_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rules = 'versao = 1\n[[regras]]\npasta = "Faturas"\nnome = "*fatura*"\n'
+    destination = _rules_argv(tmp_path, monkeypatch, rules)
+    assert main() == 0
+    out = capsys.readouterr().out
+    rules_line = f"Regras: {(tmp_path / 'regras.toml').resolve()}"
+    assert rules_line in out
+    assert out.index(rules_line) < out.index("Log:")
+    assert (destination / "Faturas" / "fatura.pdf").exists()
+
+
+def test_cli_invalid_rules_exit_2(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _rules_argv(tmp_path, monkeypatch, "versao = 2\n")
+    assert main() == 2
+    assert capsys.readouterr().err.startswith("Erro: Regras inválidas em")
+
+
+def test_cli_without_rules_has_no_rules_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _rules_argv(tmp_path, monkeypatch, None)
+    assert main() == 0
+    assert "Regras:" not in capsys.readouterr().out

@@ -25,9 +25,13 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--modo",
         choices=[mode.value for mode in Mode],
-        default=Mode.HYBRID.value,
         help="Estrutura criada no destino. tipo: Categoria/; data: AAAA/MM/; "
-        "hibrido: Categoria/AAAA/MM/ (padrão).",
+        "hibrido: Categoria/AAAA/MM/ (padrão, se as regras não definirem outro).",
+    )
+    parser.add_argument(
+        "--regras",
+        type=Path,
+        help="Arquivo de regras (TOML); padrão: sortsafe.toml no destino, se existir.",
     )
     parser.add_argument(
         "--dry-run", action="store_true", help="Mostra e registra ações sem mover arquivos."
@@ -102,7 +106,13 @@ def main() -> int:
         source = args.origem or _ask_path("Pasta de origem")
         destination = args.destino or _ask_path("Pasta de destino")
         summary = organize(
-            OrganizerOptions(source, destination, Mode(args.modo), args.dry_run),
+            OrganizerOptions(
+                source,
+                destination,
+                Mode(args.modo) if args.modo else None,
+                args.dry_run,
+                rules_path=args.regras,
+            ),
             progress=sys.stdout.isatty(),
         )
     except (EOFError, KeyboardInterrupt):
@@ -116,6 +126,8 @@ def main() -> int:
     else:
         action, count = "movidos", summary.moved
     print(f"Concluído: {summary.total} arquivos, {count} {action}, {summary.failed} falhas.")
+    if summary.rules:
+        print(f"Regras: {printable(summary.rules)}")
     print(f"Log: {destination.expanduser().resolve() / 'sortsafe.log'}")
     return 1 if summary.failed else 0
 
