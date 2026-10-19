@@ -2,13 +2,15 @@ import json
 import os
 import re
 import stat
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from sortsafe import core, history
 from sortsafe.core import Mode, OrganizerError, OrganizerOptions, organize
-from sortsafe.history import index_dir, load_pending_run, mark_undone
+from sortsafe.history import index_dir, load_pending_run, mark_undone, new_run_id
 
 
 def _source_with(tmp_path: Path, *names: str) -> tuple[Path, Path]:
@@ -288,3 +290,77 @@ def test_load_pending_run_rejects_malformed_run_id(tmp_path: Path) -> None:
     _write_record(destination, OLD_ID, lines)
     with pytest.raises(OrganizerError, match="identificador"):
         load_pending_run(destination)
+
+
+def _fail_move(_source: Path, _target: Path) -> None:
+    raise PermissionError("sem permissão")
+
+
+def test_no_record_when_every_file_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source, destination = _source_with(tmp_path, "a.txt", "b.txt")
+    monkeypatch.setattr(core, "move_without_overwrite", _fail_move)
+    result = organize(OrganizerOptions(source, destination, Mode.TYPE), progress=False)
+    assert result.failed == 2
+    assert _records(destination) == []
+    assert list(index_dir().iterdir()) == []
+
+
+def test_load_pending_run_ignores_truncated_last_line(tmp_path: Path) -> None:
+    source, destination = _dirs(tmp_path)
+    record = _write_record(destination, OLD_ID, _valid_lines(OLD_ID, source, destination))
+    with record.open("a", encoding="utf-8") as file:
+        file.write('{"tipo": "movido", "de": "' + str(source))
+    loaded = load_pending_run(destination)
+    assert loaded is not None
+    assert len(loaded.moves) == 1
+
+
+def test_load_pending_run_ignores_nul_tail(tmp_path: Path) -> None:
+    source, destination = _dirs(tmp_path)
+    record = _write_record(destination, OLD_ID, _valid_lines(OLD_ID, source, destination))
+    with record.open("ab") as file:
+        file.write(b"\0" * 16)
+    assert load_pending_run(destination) is not None
+
+
+def test_failed_record_write_stops_further_moves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source, destination = _source_with(tmp_path, "a.txt", "b.txt", "c.txt")
+    real_write = os.write
+    failed: list[bool] = []
+
+    def disk_full_on_b(fd: int, data: bytes) -> int:
+        if b'"movido"' in data and b"b.txt" in data and not failed:
+            failed.append(True)
+            real_write(fd, data[:10])
+            raise OSError(28, "No space left on device")
+        return real_write(fd, data)
+
+    monkeypatch.setattr(history.os, "write", disk_full_on_b)
+    result = organize(OrganizerOptions(source, destination, Mode.TYPE), progress=False)
+    assert (result.moved, result.failed) == (2, 1)
+    assert (source / "c.txt").exists()
+    loaded = load_pending_run(destination.resolve())
+    assert loaded is not None
+    assert [original.name for original, _ in loaded.moves] == ["a.txt"]
+
+
+def test_load_pending_run_ignores_appledouble_files(tmp_path: Path) -> None:
+    source, destination = _dirs(tmp_path)
+    record = _write_record(destination, OLD_ID, _valid_lines(OLD_ID, source, destination))
+    mark_undone(
+        load_pending_run(destination) or pytest.fail("sem registro"),
+        returned=1,
+        not_found=0,
+        failed=0,
+    )
+    junk = record.with_name(f"._{OLD_ID}.jsonl")
+    junk.write_bytes(b"\x00\x05\x16\x07\xff")
+    os.chmod(junk, 0o600)
+    assert load_pending_run(destination) is None
+
+
+def test_run_id_uses_utc() -> None:
+    local = datetime(2026, 11, 1, 1, 30, 0, 5, tzinfo=timezone(timedelta(hours=-3)))
+    assert new_run_id(local) == "20261101-043000-000005"

@@ -172,3 +172,18 @@ def test_undo_dry_run_changes_nothing(tmp_path: Path) -> None:
 def test_undo_without_records_raises(tmp_path: Path) -> None:
     with pytest.raises(NothingToUndoError, match="Nada para desfazer em"):
         undo(tmp_path, progress=False)
+
+
+def test_undo_cleanup_does_not_follow_symlinked_folder(tmp_path: Path) -> None:
+    source, destination = _organize(tmp_path, "a.txt", mode=Mode.HYBRID)
+    year = next((destination / "Documentos").iterdir()).name
+    shutil.rmtree(destination / "Documentos")
+    home = tmp_path / "home"
+    (home / year).mkdir(parents=True)
+    for month in range(1, 13):
+        (home / year / f"{month:02d}").mkdir()
+    (destination / "Documentos").symlink_to(home)
+    summary = undo(destination, progress=False)
+    assert len(summary.not_found) == 1
+    assert len(list((home / year).iterdir())) == 12
+    assert not (source / "a.txt").exists()

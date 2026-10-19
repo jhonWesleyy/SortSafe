@@ -96,6 +96,8 @@ def undo(destination: Path, *, dry_run: bool = False, progress: bool = True) -> 
             # Da mais funda para a mais rasa; rmdir só remove pastas vazias.
             for folder in sorted(record.created_dirs, key=lambda p: len(p.parts), reverse=True):
                 try:
+                    # Sem seguir uma pasta trocada por link depois da organização.
+                    _check_real_dirs(destination, folder)
                     os.rmdir(folder)
                 except OSError:
                     pass

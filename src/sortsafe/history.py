@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import io
+import errno
 import json
 import os
 import re
 import stat
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -34,11 +34,12 @@ def index_dir() -> Path:
 
 
 def new_run_id(now: datetime) -> str:
-    """Identificador ordenável pelo tempo: AAAAMMDD-HHMMSS-<microssegundos em 6 hex>.
+    """Identificador ordenável pelo tempo: AAAAMMDD-HHMMSS-<microssegundos em 6 hex>, em UTC.
 
-    Os microssegundos (e não um sufixo aleatório) mantêm a ordem da pilha mesmo com duas
-    execuções no mesmo segundo.
+    UTC mantém a ordem após horário de verão ou troca de fuso; os microssegundos (e não um
+    sufixo aleatório) a mantêm com duas execuções no mesmo segundo.
     """
+    now = now.astimezone(UTC)
     return f"{now:%Y%m%d-%H%M%S}-{now.microsecond:06x}"
 
 
@@ -61,19 +62,26 @@ def _make_private_dirs(base: Path, relative: Path) -> Path:
 class RunRecorder:
     """Grava o registro JSON Lines de uma execução real, linha a linha.
 
-    O arquivo só é criado no primeiro evento, para execuções sem nenhum arquivo movido não
-    ocuparem um passo da pilha do desfazer.
+    O arquivo só é criado no primeiro evento e é removido ao fechar se nenhum arquivo foi
+    movido, para essas execuções não ocuparem um passo da pilha do desfazer. Depois de uma
+    falha de gravação o registro deixa de aceitar eventos, e `open` passa a falhar: nenhum
+    arquivo é movido sem registro.
     """
 
     def __init__(self, source: Path, destination: Path, mode: Mode) -> None:
         self._source = source
         self._destination = destination
         self._mode = mode
-        self._file: io.TextIOWrapper | None = None
+        self._fd: int | None = None
+        self._paths: list[Path] = []
+        self._moved = False
+        self._broken = False
 
     def open(self) -> None:
         """Cria o registro e grava o cabeçalho, se ainda não foi criado."""
-        if self._file is not None:
+        if self._broken:
+            raise OSError(errno.EIO, "histórico indisponível após falha de gravação")
+        if self._fd is not None:
             return
         folder = _make_private_dirs(self._destination, RECORDS_DIR)
         index = index_dir()
@@ -90,11 +98,12 @@ class RunRecorder:
             except FileExistsError:
                 continue  # Mesmo microssegundo de outra execução: tenta de novo.
             break
+        self._paths.append(index / f"{run_id}.json")
         entry = {"id": run_id, "origem": str(self._source), "destino": str(self._destination)}
         with open(index_fd, "w", encoding="utf-8") as index_file:
             index_file.write(json.dumps(entry) + "\n")
-        fd = os.open(folder / f"{run_id}.jsonl", flags, 0o600)
-        self._file = open(fd, "w", encoding="utf-8")
+        self._fd = os.open(folder / f"{run_id}.jsonl", flags, 0o600)
+        self._paths.append(folder / f"{run_id}.jsonl")
         self._write(
             {
                 "tipo": "execucao",
@@ -114,17 +123,32 @@ class RunRecorder:
     def record_move(self, source: Path, target: Path) -> None:
         self.open()
         self._write({"tipo": "movido", "de": str(source), "para": str(target)})
+        self._moved = True
 
     def close(self) -> None:
-        if self._file is not None:
-            self._file.close()
-            self._file = None
+        if self._fd is not None:
+            os.close(self._fd)
+            self._fd = None
+        if not self._moved:
+            # Só arquivos criados por esta execução, sem nenhum arquivo movido registrado.
+            for path in self._paths:
+                try:
+                    os.unlink(path)
+                except FileNotFoundError:
+                    pass
+        self._paths = []
 
     def _write(self, entry: dict[str, object]) -> None:
-        assert self._file is not None
-        # ensure_ascii (padrão) escapa também os surrogates de nomes que não são UTF-8.
-        self._file.write(json.dumps(entry) + "\n")
-        self._file.flush()
+        assert self._fd is not None
+        # ensure_ascii (padrão) escapa também os surrogates de nomes que não são UTF-8, então
+        # a linha é ASCII puro e vai inteira num único write.
+        data = (json.dumps(entry) + "\n").encode("ascii")
+        try:
+            if os.write(self._fd, data) != len(data):
+                raise OSError(errno.ENOSPC, "gravação incompleta do histórico")
+        except OSError:
+            self._broken = True
+            raise
 
 
 @dataclass(frozen=True)
@@ -166,11 +190,14 @@ def _read_entries(path: Path) -> list[dict[str, object]]:
         _check_private(path, os.fstat(file.fileno()))
         data = file.read()
     entries: list[dict[str, object]] = []
+    # O último pedaço não termina em quebra de linha: é uma linha incompleta (queda de energia,
+    # disco cheio) ou vazio. Ignorá-lo mantém desfazível o que foi registrado antes.
+    lines = data.split(b"\n")[:-1]
     try:
-        for line in data.decode("utf-8").split("\n"):
-            if not line:
+        for raw in lines:
+            if not raw.strip(b"\0 \t\r"):
                 continue
-            entry: object = json.loads(line)
+            entry: object = json.loads(raw.decode("utf-8"))
             if not isinstance(entry, dict):
                 raise ValueError("linha não é um objeto")
             entries.append(cast(dict[str, object], entry))
@@ -260,7 +287,10 @@ def load_pending_run(destination: Path) -> RunRecord | None:
         _check_private(folder, info)
         if not stat.S_ISDIR(info.st_mode):
             raise _refuse(folder, "não é uma pasta")
-    for path in sorted(folder.glob("*.jsonl"), reverse=True):
+    # O filtro pelo formato do id ignora arquivos alheios, como os "._*" que o macOS cria em
+    # discos exFAT/FAT/SMB.
+    records = [path for path in folder.glob("*.jsonl") if RUN_ID_PATTERN.fullmatch(path.stem)]
+    for path in sorted(records, reverse=True):
         entries = _read_entries(path)
         if any(entry.get("tipo") == "desfeita" for entry in entries):
             continue
