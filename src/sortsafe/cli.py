@@ -84,7 +84,14 @@ def _main_undo(argv: list[str]) -> int:
     for path in summary.failed:
         print(f"Falha: {printable(path)}")
     print(f"Log: {destination.expanduser().resolve() / 'sortsafe.log'}")
-    return 1 if summary.not_found or summary.failed else 0
+    if summary.mark_error:
+        print(
+            f"Aviso: não foi possível marcar a execução como desfeita ({summary.mark_error}). "
+            "Rodar o desfazer de novo conclui a marcação; os arquivos já devolvidos aparecerão "
+            "como não encontrados.",
+            file=sys.stderr,
+        )
+    return 1 if summary.not_found or summary.failed or summary.mark_error else 0
 
 
 def main() -> int:

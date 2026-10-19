@@ -121,7 +121,7 @@ def collision_safe_path(path: Path, reserved: set[Path]) -> Path:
     return next(
         candidate
         for candidate in _candidate_paths(path)
-        if candidate not in reserved and not candidate.exists()
+        if candidate not in reserved and not os.path.lexists(candidate)
     )
 
 
@@ -255,6 +255,14 @@ def organize(options: OrganizerOptions, *, progress: bool = True) -> RunSummary:
         options.dry_run,
     )
     try:
+        if files and not options.dry_run:
+            # Sem histórico não há desfazer: recusa a execução antes de mover qualquer arquivo.
+            try:
+                recorder.open()
+            except OSError as exc:
+                raise OrganizerError(
+                    f"Não foi possível gravar o histórico do desfazer: {exc}"
+                ) from exc
         for index, item in enumerate(files, start=1):
             try:
                 target = _target_for(item, destination, options.mode)

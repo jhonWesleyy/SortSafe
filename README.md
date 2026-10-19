@@ -300,10 +300,10 @@ O log é útil para conferir uma simulação, auditar o que foi movido e encontr
 |---|---|
 | `0` | Sucesso: todos os arquivos foram movidos (ou simulados) |
 | `1` | Concluído, mas pelo menos um arquivo falhou — veja o log |
-| `2` | Erro de validação: caminho inválido, inexistente ou não informado |
+| `2` | Erro de validação: caminho inválido, inexistente ou não informado, ou o histórico do desfazer não pôde ser gravado (nada é movido) |
 | `130` | Cancelado pelo usuário (`Ctrl+C` / `Ctrl+D`) |
 
-No `sortsafe desfazer`, o código `1` também indica arquivos não encontrados, e o `2` também indica que não há nada para desfazer ou que o registro é inválido.
+No `sortsafe desfazer`, o código `1` também indica arquivos não encontrados (ou que a execução não pôde ser marcada como desfeita — rodar de novo conclui a marcação), e o `2` também indica que não há nada para desfazer ou que o registro é inválido.
 
 Mensagens de erro são escritas em `stderr`, e a barra de progresso só aparece quando a saída é um terminal — então redirecionar a saída para um arquivo produz apenas o resumo.
 

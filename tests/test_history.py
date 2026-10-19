@@ -85,9 +85,8 @@ def test_record_refuses_symlinked_sortsafe_dir(tmp_path: Path) -> None:
     elsewhere.mkdir()
     destination.mkdir()
     (destination / ".sortsafe").symlink_to(elsewhere)
-    result = organize(OrganizerOptions(source, destination, Mode.TYPE), progress=False)
-    assert result.failed == 1
-    assert result.moved == 0
+    with pytest.raises(OrganizerError, match="histórico"):
+        organize(OrganizerOptions(source, destination, Mode.TYPE), progress=False)
     assert list(elsewhere.iterdir()) == []
     assert (source / "a.txt").exists()
 
@@ -364,3 +363,17 @@ def test_load_pending_run_ignores_appledouble_files(tmp_path: Path) -> None:
 def test_run_id_uses_utc() -> None:
     local = datetime(2026, 11, 1, 1, 30, 0, 5, tzinfo=timezone(timedelta(hours=-3)))
     assert new_run_id(local) == "20261101-043000-000005"
+
+
+def test_relative_xdg_state_home_is_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("XDG_STATE_HOME", "relativo/state")
+    assert index_dir() == Path.home() / ".local" / "state" / "sortsafe" / "execucoes"
+
+
+def test_mark_undone_removes_index_entry(tmp_path: Path) -> None:
+    source, destination = _dirs(tmp_path)
+    _write_record(destination, OLD_ID, _valid_lines(OLD_ID, source, destination))
+    record = load_pending_run(destination)
+    assert record is not None
+    mark_undone(record, returned=1, not_found=0, failed=0)
+    assert not (index_dir() / f"{OLD_ID}.json").exists()

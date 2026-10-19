@@ -29,7 +29,9 @@ def index_dir() -> Path:
     O índice prova que um registro foi criado por este usuário nesta máquina; sem ele, um
     registro forjado num disco externo que ignora donos passaria nas checagens de permissão.
     """
-    state = os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
+    state = os.environ.get("XDG_STATE_HOME", "")
+    if not os.path.isabs(state):
+        state = str(Path.home() / ".local" / "state")  # A especificação XDG manda ignorar.
     return Path(state) / INDEX_DIR
 
 
@@ -310,3 +312,8 @@ def mark_undone(record: RunRecord, *, returned: int, not_found: int, failed: int
     fd = os.open(record.path, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW)
     with open(fd, "w", encoding="utf-8") as file:
         file.write(json.dumps(entry) + "\n")
+    # Sem a entrada, o registro não pode ser "reaberto" apagando a linha 'desfeita'.
+    try:
+        os.unlink(index_dir() / f"{record.run_id}.json")
+    except FileNotFoundError:
+        pass

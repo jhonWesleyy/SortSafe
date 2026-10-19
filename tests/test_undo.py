@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from sortsafe import core
+from sortsafe import undo as undo_module
 from sortsafe.core import Mode, OrganizerOptions, organize
 from sortsafe.history import load_pending_run
 from sortsafe.undo import NothingToUndoError, undo
@@ -187,3 +188,16 @@ def test_undo_cleanup_does_not_follow_symlinked_folder(tmp_path: Path) -> None:
     assert len(summary.not_found) == 1
     assert len(list((home / year).iterdir())) == 12
     assert not (source / "a.txt").exists()
+
+
+def _fail_mark(*_args: object, **_kwargs: object) -> None:
+    raise OSError(28, "No space left on device")
+
+
+def test_undo_reports_mark_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    source, destination = _organize(tmp_path, "a.txt")
+    monkeypatch.setattr(undo_module, "mark_undone", _fail_mark)
+    summary = undo(destination, progress=False)
+    assert summary.returned == 1
+    assert summary.mark_error is not None and "No space left" in summary.mark_error
+    assert (source / "a.txt").exists()

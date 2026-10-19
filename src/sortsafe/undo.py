@@ -34,6 +34,8 @@ class UndoSummary:
     not_found: list[Path]
     failed: list[Path]
     dry_run: bool
+    # Motivo, se os arquivos voltaram mas a execução não pôde ser marcada como desfeita.
+    mark_error: str | None = None
 
 
 def _check_real_dirs(destination: Path, folder: Path) -> None:
@@ -61,6 +63,7 @@ def undo(destination: Path, *, dry_run: bool = False, progress: bool = True) -> 
     failed: list[Path] = []
     # Alvos já previstos no dry-run, como na organização.
     reserved: set[Path] = set()
+    mark_error: str | None = None
     total = len(record.moves)
     logger.info(
         "Início desfazer: execução=%s origem=%s dry_run=%s",
@@ -101,7 +104,11 @@ def undo(destination: Path, *, dry_run: bool = False, progress: bool = True) -> 
                     os.rmdir(folder)
                 except OSError:
                     pass
-            mark_undone(record, returned=returned, not_found=len(not_found), failed=len(failed))
+            try:
+                mark_undone(record, returned=returned, not_found=len(not_found), failed=len(failed))
+            except OSError as exc:
+                logger.exception("Falha ao marcar a execução como desfeita: %s", exc)
+                mark_error = str(exc)
     finally:
         logger.info(
             "Fim desfazer: devolvidos=%d nao_encontrados=%d falhas=%d",
@@ -110,4 +117,6 @@ def undo(destination: Path, *, dry_run: bool = False, progress: bool = True) -> 
             len(failed),
         )
         close_log(logger)
-    return UndoSummary(record.run_id, record.source, returned, not_found, failed, dry_run)
+    return UndoSummary(
+        record.run_id, record.source, returned, not_found, failed, dry_run, mark_error
+    )

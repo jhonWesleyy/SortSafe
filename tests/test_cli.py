@@ -195,3 +195,20 @@ def test_cli_undo_help(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFi
         main()
     assert exit_info.value.code == 0
     assert "usage: sortsafe desfazer" in capsys.readouterr().out
+
+
+def _fail_mark(*_args: object, **_kwargs: object) -> None:
+    raise OSError(28, "No space left on device")
+
+
+def test_cli_undo_warns_when_mark_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, destination = _organize_one(tmp_path, monkeypatch)
+    capsys.readouterr()
+    monkeypatch.setattr("sortsafe.undo.mark_undone", _fail_mark)
+    _undo_argv(monkeypatch, "--destino", str(destination))
+    assert main() == 1
+    captured = capsys.readouterr()
+    assert "Desfeito: 1 arquivos devolvidos, 0 não encontrados, 0 falhas." in captured.out
+    assert "Aviso: não foi possível marcar a execução como desfeita" in captured.err

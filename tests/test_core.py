@@ -11,6 +11,7 @@ from sortsafe.core import (
     Mode,
     OrganizerError,
     OrganizerOptions,
+    collision_safe_path,
     make_real_dirs,
     move_without_overwrite,
     organize,
@@ -298,3 +299,8 @@ def test_make_real_dirs_returns_only_created_folders(tmp_path: Path) -> None:
     created = make_real_dirs(tmp_path, tmp_path / "Imagens" / "2024" / "03")
     assert created == [tmp_path / "Imagens" / "2024", tmp_path / "Imagens" / "2024" / "03"]
     assert make_real_dirs(tmp_path, tmp_path / "Imagens" / "2024" / "03") == []
+
+
+def test_collision_safe_path_avoids_dangling_symlink(tmp_path: Path) -> None:
+    (tmp_path / "a.txt").symlink_to(tmp_path / "sumiu")
+    assert collision_safe_path(tmp_path / "a.txt", set()) == tmp_path / "a (1).txt"
