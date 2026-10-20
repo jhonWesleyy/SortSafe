@@ -434,3 +434,13 @@ def test_symlink_in_source_uses_target_mtime(tmp_path: Path) -> None:
     moved = destination / "Documentos" / "2020" / "05" / "link.txt"
     assert moved.is_symlink()
     assert moved.resolve() == real.resolve()
+
+
+def test_destination_rules_choosing_date_mode_are_rejected(tmp_path: Path) -> None:
+    # Com o modo vindo do próprio arquivo, ignorar as regras dele seria silencioso demais.
+    source, destination = _source_with(tmp_path, "a.txt")
+    destination.mkdir()
+    (destination / "sortsafe.toml").write_text('versao = 1\nmodo = "data"\n' + INVOICE_RULES[11:])
+    with pytest.raises(OrganizerError, match="As regras não se aplicam ao modo data."):
+        organize(OrganizerOptions(source, destination, None))
+    assert (source / "a.txt").exists()
