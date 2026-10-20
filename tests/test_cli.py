@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from sortsafe import core
+from sortsafe import fs
 from sortsafe.cli import main
 
 
@@ -77,7 +77,7 @@ def test_file_failure_exits_with_code_1(
     def fail(_source: Path, _target: Path) -> None:
         raise PermissionError("sem permissão")
 
-    monkeypatch.setattr(core, "move_without_overwrite", fail)
+    monkeypatch.setattr(fs, "move_without_overwrite", fail)
     argv = ["sortsafe", "--origem", str(source), "--destino", str(destination)]
     monkeypatch.setattr(sys, "argv", argv)
     assert main() == 1
@@ -255,3 +255,16 @@ def test_cli_without_rules_has_no_rules_line(
     _rules_argv(tmp_path, monkeypatch, None)
     assert main() == 0
     assert "Regras:" not in capsys.readouterr().out
+
+
+def test_progress_bar_is_shown_on_terminal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source, destination = tmp_path / "source", tmp_path / "destination"
+    source.mkdir()
+    (source / "a.txt").write_text("a")
+    argv = ["sortsafe", "--origem", str(source), "--destino", str(destination)]
+    monkeypatch.setattr(sys, "argv", argv)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    assert main() == 0
+    assert "[" + "#" * 30 + "] 1/1" in capsys.readouterr().out

@@ -5,7 +5,7 @@
 **Organizador de arquivos em linha de comando: uma CLI em Python que transforma pastas bagunçadas — como `Downloads` — em uma estrutura organizada por tipo e data, sem nunca sobrescrever ou perder um arquivo.**
 
 [![CI](https://github.com/jhonWesleyy/SortSafe/actions/workflows/ci.yml/badge.svg)](https://github.com/jhonWesleyy/SortSafe/actions/workflows/ci.yml)
-[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Python 3.14+](https://img.shields.io/badge/python-3.14%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-green)](LICENSE)
 [![uv](https://img.shields.io/badge/gerenciado%20com-uv-DE5FE9)](https://docs.astral.sh/uv/)
 [![Ruff](https://img.shields.io/badge/lint-ruff-D7FF64?logo=ruff&logoColor=black)](https://docs.astral.sh/ruff/)
@@ -110,7 +110,7 @@ Log: /caminho/para/Organizados/sortsafe.log
 
 ### Requisitos
 
-- [Python 3.11](https://www.python.org/downloads/) ou superior
+- [Python 3.14](https://www.python.org/downloads/) ou superior
 - [uv](https://docs.astral.sh/uv/getting-started/installation/)
 
 ### Como comando global (recomendado para uso)
@@ -344,20 +344,29 @@ Mensagens de erro são escritas em `stderr`, e a barra de progresso só aparece 
 
 ## Como funciona
 
-O código é dividido em duas camadas: **`cli.py`** cuida apenas da interface (argumentos, perguntas, mensagens e código de saída), e **`core.py`** contém toda a lógica, sem depender da CLI — o que permite testá-la diretamente.
+O código é dividido em camadas, e cada uma só enxerga as de dentro:
+
+- **`domain/`** é o núcleo puro (categorias, regras, planejamento do alvo, formato e validação dos registros), sem acesso a disco nem log.
+- **`fs.py`, `log.py`, `history.py` e `rules_file.py`** são a casca de E/S: operações de disco protegidas, log, registro das execuções e leitura do arquivo de regras.
+- **`organize.py` e `undo.py`** são os casos de uso, que juntam o núcleo e a casca sem depender da CLI — o que permite testá-los diretamente.
+- **`cli.py`** cuida apenas da interface: argumentos, perguntas, mensagens e código de saída.
+
+Essas dependências são verificadas por `tests/test_architecture.py`, que também limita cada função a 40 linhas.
 
 ```mermaid
 flowchart TD
     A([sortsafe]) --> B[cli.py<br/>lê argumentos ou pergunta caminhos]
-    B --> C[core.organize]
+    B --> C[organize.py<br/>organize]
     C --> D{validate_paths}
     D -- inválido --> E([erro · código 2])
-    D -- ok --> F[cria destino e abre o log]
-    F --> G[lista arquivos do 1º nível<br/>ignorando ocultos e subpastas]
-    G --> H[para cada arquivo:<br/>calcula o alvo pelo modo]
+    D -- ok --> R[rules_file.find_rules<br/>valida regras com domain.rules<br/>antes de criar qualquer coisa]
+    R -- inválidas --> E
+    R -- ok --> F[cria destino e abre o log<br/>log.py]
+    F --> G[fs.list_source_files<br/>1º nível, sem ocultos nem subpastas]
+    G --> H[para cada arquivo:<br/>domain.planning calcula o alvo<br/>pelo modo, categorias e regras]
     H --> I{--dry-run?}
-    I -- sim --> J[prevê nome livre<br/>e registra SIMULAÇÃO]
-    I -- não --> K[move_without_overwrite<br/>com sufixo n se ocupado]
+    I -- sim --> J[fs.collision_safe_path<br/>prevê nome livre e registra SIMULAÇÃO]
+    I -- não --> K[history.RunRecorder abre o registro<br/>fs.make_real_dirs e fs.move_to_free_path<br/>com sufixo n se ocupado]
     K -- falha --> L[registra erro e conta falha]
     J --> M[RunSummary]
     K --> M
@@ -367,15 +376,16 @@ flowchart TD
 
 | Peça | Responsabilidade |
 |---|---|
-| `organize(options, *, progress)` | Ponto de entrada da lógica; devolve um `RunSummary` com `total`, `moved`, `skipped` (simulados) e `failed` |
+| `organize(options, *, on_progress)` | Ponto de entrada da lógica; devolve um `RunSummary` com `total`, `moved`, `skipped` (simulados) e `failed` |
 | `validate_paths` | Normaliza os caminhos e rejeita combinações perigosas |
 | `_target_for` | Calcula o caminho de destino conforme o modo e a data de modificação |
 | `move_without_overwrite` | Move de forma atômica, recusando substituir arquivos |
 | `collision_safe_path` | No dry-run, prevê o nome livre — considerando também os arquivos já simulados no mesmo lote |
 | `history.RunRecorder` / `load_pending_run` | Grava o registro JSON Lines de cada execução e o lê e valida no desfazer |
-| `undo(destination, *, dry_run, progress)` | Ponto de entrada do desfazer; devolve um `UndoSummary` |
+| `undo(destination, *, dry_run, on_progress)` | Ponto de entrada do desfazer; devolve um `UndoSummary` |
+| `domain/` | Núcleo puro, sem disco nem log: categorias (`EXTENSION_TYPES`), regras, planejamento do alvo e formato dos registros |
 | `EXTENSION_TYPES` | Mapa de extensão → categoria |
-| `rules.find_rules` / `Rules.folder_for` | Lê e valida o `sortsafe.toml` e escolhe a pasta de cada arquivo |
+| `rules_file.find_rules` / `Rules.folder_for` | Lê e valida o `sortsafe.toml` e escolhe a pasta de cada arquivo |
 
 ## Estrutura do projeto
 
@@ -384,18 +394,28 @@ SortSafe/
 ├── src/sortsafe/
 │   ├── __init__.py      # versão do pacote
 │   ├── cli.py           # interface de linha de comando
-│   ├── core.py          # lógica de organização (independente da CLI)
+│   ├── organize.py      # caso de uso de organização (independente da CLI)
+│   ├── undo.py          # caso de uso do desfazer
+│   ├── fs.py            # operações de disco protegidas
+│   ├── log.py           # log persistente
 │   ├── history.py       # registro estruturado de cada execução
-│   ├── rules.py         # regras personalizadas (sortsafe.toml)
-│   └── undo.py          # lógica do desfazer
+│   ├── rules_file.py    # leitura do arquivo de regras
+│   └── domain/          # núcleo puro, sem E/S
+│       ├── errors.py        # OrganizerError e NothingToUndoError
+│       ├── categories.py    # Mode, EXTENSION_TYPES e category_for
+│       ├── rules.py         # Rules e parse_rules
+│       ├── planning.py      # alvo de cada arquivo e nomes candidatos
+│       └── records.py       # formato e validação dos registros
 ├── .github/workflows/
 │   └── ci.yml           # integração contínua (Linux e macOS)
 ├── tests/
-│   ├── test_cli.py      # códigos de saída, mensagens, prompts
-│   ├── test_core.py     # modos, colisões, segurança, validações
-│   ├── test_history.py  # gravação e validação do registro
-│   ├── test_rules.py    # validação e leitura das regras
-│   └── test_undo.py     # desfazer
+│   ├── domain/              # testes do núcleo puro
+│   ├── test_architecture.py # camadas e tamanho das funções
+│   ├── test_cli.py          # códigos de saída, mensagens, prompts
+│   ├── test_organize.py     # modos, colisões, segurança, validações
+│   ├── test_history.py      # gravação e validação do registro
+│   ├── test_rules.py        # validação e leitura das regras
+│   └── test_undo.py         # desfazer
 ├── docs/exemplos/       # regras prontas: PARA e Johnny.Decimal
 ├── pyproject.toml       # metadados, dependências e configuração das ferramentas
 ├── uv.lock              # versões travadas das dependências de desenvolvimento
@@ -417,19 +437,19 @@ uv run ruff format .     # formatação
 uv run pyright           # checagem de tipos
 ```
 
-O mesmo conjunto (lint, formatação, tipos e testes) roda automaticamente no [GitHub Actions](.github/workflows/ci.yml) a cada push na `main` e em pull requests, no Linux (Python 3.11 e 3.14) e no macOS (Python 3.14).
+O mesmo conjunto (lint, formatação, tipos e testes) roda automaticamente no [GitHub Actions](.github/workflows/ci.yml) a cada push na `main` e em pull requests, no Linux (Python 3.14, mais o 3.15 em pré-lançamento, que só emite aviso) e no macOS (Python 3.14).
 
 Para rodar um teste específico:
 
 ```bash
-uv run pytest tests/test_core.py::test_collision_gets_safe_suffix
+uv run pytest tests/test_organize.py::test_collision_gets_safe_suffix
 uv run pytest -k dry_run
 ```
 
 ### Convenções
 
 - **Idioma:** textos para o usuário, mensagens de log, opções da CLI e docstrings em português; identificadores no código em inglês.
-- **Testes:** todo comportamento novo vem acompanhado de testes em `tests/`. Os testes chamam `organize(..., progress=False)` diretamente e usam pastas temporárias do pytest (`tmp_path`) — nenhum arquivo real é tocado.
+- **Testes:** todo comportamento novo vem acompanhado de testes em `tests/`. Os testes chamam `organize(...)` diretamente e usam pastas temporárias do pytest (`tmp_path`) — nenhum arquivo real é tocado.
 - **Antes de cada commit:** `pytest`, `ruff check`, `ruff format` e `pyright` devem passar sem erros.
 - **Segurança em primeiro lugar:** mudanças não podem enfraquecer as [garantias de segurança](#garantias-de-segurança). Em particular, não substitua `move_without_overwrite` por `shutil.move` ou `os.rename`.
 

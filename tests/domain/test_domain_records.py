@@ -1,0 +1,84 @@
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+from sortsafe.domain.categories import Mode
+from sortsafe.domain.errors import OrganizerError
+from sortsafe.domain.records import (
+    dir_entry,
+    header_entry,
+    move_entry,
+    parse_lines,
+    parse_record,
+    undone_entry,
+)
+
+RUN_ID = "20261018-143005-0a1b2c"
+SOURCE, DESTINATION = Path("/data/source"), Path("/data/destination")
+RECORD_PATH = Path(f"/data/destination/.sortsafe/execucoes/{RUN_ID}.jsonl")
+
+
+def _entries(*extra: dict[str, object]) -> list[dict[str, object]]:
+    started = datetime(2026, 10, 18, 14, 30, 5, tzinfo=timezone(timedelta(hours=-3)))
+    return [header_entry(RUN_ID, started, SOURCE, DESTINATION, Mode.TYPE), *extra]
+
+
+def test_entries_have_current_keys() -> None:
+    now = datetime(2026, 10, 18, 14, 30, 5, tzinfo=timezone(timedelta(hours=-3)))
+    header = header_entry(RUN_ID, now, SOURCE, DESTINATION, Mode.HYBRID)
+    assert header == {
+        "tipo": "execucao",
+        "versao": 1,
+        "id": RUN_ID,
+        "inicio": "2026-10-18T14:30:05-03:00",
+        "origem": "/data/source",
+        "destino": "/data/destination",
+        "modo": "hibrido",
+    }
+    assert dir_entry(Path("/d/x")) == {"tipo": "pasta", "caminho": "/d/x"}
+    assert move_entry(Path("/s/a"), Path("/d/a")) == {
+        "tipo": "movido",
+        "de": "/s/a",
+        "para": "/d/a",
+    }
+    assert undone_entry(now, returned=1, not_found=2, failed=3) == {
+        "tipo": "desfeita",
+        "em": "2026-10-18T14:30:05-03:00",
+        "devolvidos": 1,
+        "nao_encontrados": 2,
+        "falhas": 3,
+    }
+
+
+def test_parse_lines_ignores_truncated_and_nul_lines() -> None:
+    assert parse_lines(RECORD_PATH, b'{"a": 1}\n\0\0\n{"b"') == [{"a": 1}]
+
+
+def test_parse_lines_refuses_malformed() -> None:
+    with pytest.raises(OrganizerError, match="conteúdo malformado"):
+        parse_lines(RECORD_PATH, b"[1]\n")
+
+
+def test_parse_record_accepts_valid_record() -> None:
+    entries = _entries(
+        dir_entry(DESTINATION / "Documentos"),
+        move_entry(SOURCE / "a.txt", DESTINATION / "Documentos" / "a.txt"),
+    )
+    record = parse_record(RECORD_PATH, entries, DESTINATION)
+    assert record.run_id == RUN_ID
+    assert record.source == SOURCE
+    assert record.moves == [(SOURCE / "a.txt", DESTINATION / "Documentos" / "a.txt")]
+    assert record.created_dirs == [DESTINATION / "Documentos"]
+
+
+def test_parse_record_refuses_move_outside_source() -> None:
+    entries = _entries(move_entry(Path("/other/a.txt"), DESTINATION / "a.txt"))
+    with pytest.raises(OrganizerError, match="'de' fora da origem"):
+        parse_record(RECORD_PATH, entries, DESTINATION)
+
+
+def test_parse_record_refuses_move_outside_destination() -> None:
+    entries = _entries(move_entry(SOURCE / "a.txt", Path("/other/a.txt")))
+    with pytest.raises(OrganizerError, match="'para' fora do destino"):
+        parse_record(RECORD_PATH, entries, DESTINATION)

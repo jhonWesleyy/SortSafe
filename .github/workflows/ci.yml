@@ -18,19 +18,21 @@ jobs:
     name: ${{ matrix.os }} · Python ${{ matrix.python }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
+    continue-on-error: ${{ matrix.experimental }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          # Linux cobre a versão mínima e a mais recente; o macOS roda só a versão usada
-          # no desenvolvimento, já que minutos de macOS custam mais em repositórios privados.
-          - { os: ubuntu-latest, python: "3.11" }
-          - { os: ubuntu-latest, python: "3.14" }
-          - { os: macos-latest, python: "3.14" }
+          # O macOS roda só a versão usada no desenvolvimento, já que minutos de macOS
+          # custam mais em repositórios privados.
+          - { os: ubuntu-latest, python: "3.14", experimental: false }
+          - { os: macos-latest, python: "3.14", experimental: false }
+          # 3.15 em pré-lançamento: só aviso, até o 3.15.0 final
+          - { os: ubuntu-latest, python: "3.15", experimental: true }
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v10.3.0  # o setup-uv só publica tags de versão completa
         with:
           python-version: ${{ matrix.python }}
           enable-cache: true

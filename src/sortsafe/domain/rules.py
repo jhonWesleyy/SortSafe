@@ -1,24 +1,17 @@
-"""Regras personalizadas (`sortsafe.toml`): escolhem a pasta de cada arquivo no destino."""
+"""Regras personalizadas: validação do conteúdo e escolha da pasta de cada arquivo."""
 
-from __future__ import annotations
-
-import errno
 import fnmatch
-import os
-import stat
-import tomllib
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
-from sortsafe.core import EXTENSION_TYPES, Mode, OrganizerError
+from sortsafe.domain.categories import EXTENSION_TYPES, OTHER, Mode, category_for
+from sortsafe.domain.errors import OrganizerError
 
-RULES_FILE = "sortsafe.toml"
-MAX_RULES_SIZE = 1024 * 1024
 TOP_KEYS = {"versao", "modo", "pastas", "regras"}
 RULE_KEYS = {"pasta", "nome", "extensoes"}
-CATEGORIES = set(EXTENSION_TYPES.values()) | {"Outros"}
+CATEGORIES = set(EXTENSION_TYPES.values()) | {OTHER}
 
 
 def _fold(text: str) -> str:
@@ -53,7 +46,7 @@ class Rules:
         for rule in self.rules:
             if rule.matches(name):
                 return rule.folder
-        category = EXTENSION_TYPES.get(Path(name).suffix.lower(), "Outros")
+        category = category_for(name)
         return self.folders.get(category, (category,))
 
 
@@ -151,44 +144,3 @@ def parse_rules(data: dict[str, Any], path: Path) -> Rules:
     except _Invalid as exc:
         raise OrganizerError(f"Regras inválidas em {path}: {exc}") from None
     return Rules(path, mode, folders, tuple(rules))
-
-
-def load_rules(path: Path, *, follow_symlinks: bool) -> Rules:
-    """Lê e valida um arquivo de regras; sem `follow_symlinks`, recusa link simbólico."""
-    flags = os.O_RDONLY | os.O_NONBLOCK | (0 if follow_symlinks else os.O_NOFOLLOW)
-    try:
-        fd = os.open(path, flags)
-    except FileNotFoundError:
-        raise OrganizerError(f"Arquivo de regras não encontrado: {path}") from None
-    except OSError as exc:
-        if exc.errno == errno.ELOOP:
-            raise OrganizerError(f"O arquivo de regras é um link simbólico: {path}") from None
-        raise
-    try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            raise OrganizerError(f"O arquivo de regras não é um arquivo comum: {path}")
-        with os.fdopen(os.dup(fd), "rb") as file:
-            raw = file.read(MAX_RULES_SIZE + 1)
-    finally:
-        os.close(fd)
-    if len(raw) > MAX_RULES_SIZE:
-        raise OrganizerError(f"O arquivo de regras é maior que 1 MiB: {path}")
-    try:
-        data = tomllib.loads(raw.decode("utf-8"))
-    except UnicodeDecodeError:
-        raise OrganizerError(f"Regras inválidas em {path}: o arquivo não é UTF-8") from None
-    except tomllib.TOMLDecodeError as exc:
-        raise OrganizerError(f"Regras inválidas em {path}: {exc}") from None
-    except RecursionError:
-        raise OrganizerError(f"Regras inválidas em {path}: aninhamento profundo demais") from None
-    return parse_rules(data, path)
-
-
-def find_rules(destination: Path, explicit: Path | None) -> Rules | None:
-    """Regras de `explicit`, senão de `<destino>/sortsafe.toml` (sem seguir link), senão nenhuma."""
-    if explicit is not None:
-        return load_rules(explicit.expanduser().resolve(), follow_symlinks=True)
-    candidate = destination / RULES_FILE
-    if not os.path.lexists(candidate):
-        return None
-    return load_rules(candidate, follow_symlinks=False)

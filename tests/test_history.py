@@ -8,9 +8,12 @@ from typing import Any
 
 import pytest
 
-from sortsafe import core, history
-from sortsafe.core import Mode, OrganizerError, OrganizerOptions, organize
-from sortsafe.history import index_dir, load_pending_run, mark_undone, new_run_id
+from sortsafe import fs, history
+from sortsafe.domain.categories import Mode
+from sortsafe.domain.errors import OrganizerError
+from sortsafe.domain.records import new_run_id
+from sortsafe.history import index_dir, load_pending_run, mark_undone
+from sortsafe.organize import OrganizerOptions, organize
 
 
 def _source_with(tmp_path: Path, *names: str) -> tuple[Path, Path]:
@@ -31,7 +34,7 @@ def _lines(record: Path) -> list[dict[str, Any]]:
 
 def test_organize_writes_run_record(tmp_path: Path) -> None:
     source, destination = _source_with(tmp_path, "a.txt", "b.png")
-    organize(OrganizerOptions(source, destination, Mode.HYBRID), progress=False)
+    organize(OrganizerOptions(source, destination, Mode.HYBRID))
     records = _records(destination)
     assert len(records) == 1
     lines = _lines(records[0])
@@ -59,11 +62,11 @@ def test_organize_writes_run_record(tmp_path: Path) -> None:
 
 def test_no_record_for_dry_run_or_empty_source(tmp_path: Path) -> None:
     source, destination = _source_with(tmp_path, "a.txt")
-    organize(OrganizerOptions(source, destination, Mode.TYPE, True), progress=False)
+    organize(OrganizerOptions(source, destination, Mode.TYPE, True))
     assert _records(destination) == []
     empty, other = tmp_path / "empty", tmp_path / "other"
     empty.mkdir()
-    organize(OrganizerOptions(empty, other, Mode.TYPE), progress=False)
+    organize(OrganizerOptions(empty, other, Mode.TYPE))
     assert _records(other) == []
 
 
@@ -71,7 +74,7 @@ def test_record_permissions_ignore_permissive_umask(tmp_path: Path) -> None:
     source, destination = _source_with(tmp_path, "a.txt")
     old = os.umask(0o002)
     try:
-        organize(OrganizerOptions(source, destination, Mode.TYPE), progress=False)
+        organize(OrganizerOptions(source, destination, Mode.TYPE))
     finally:
         os.umask(old)
     assert stat.S_IMODE((destination / ".sortsafe").stat().st_mode) == 0o700
@@ -86,7 +89,7 @@ def test_record_refuses_symlinked_sortsafe_dir(tmp_path: Path) -> None:
     destination.mkdir()
     (destination / ".sortsafe").symlink_to(elsewhere)
     with pytest.raises(OrganizerError, match="histórico"):
-        organize(OrganizerOptions(source, destination, Mode.TYPE), progress=False)
+        organize(OrganizerOptions(source, destination, Mode.TYPE))
     assert list(elsewhere.iterdir()) == []
     assert (source / "a.txt").exists()
 
@@ -243,7 +246,7 @@ def test_mark_undone_moves_stack_back(tmp_path: Path) -> None:
 
 def test_organize_registers_run_in_index(tmp_path: Path) -> None:
     source, destination = _source_with(tmp_path, "a.txt")
-    organize(OrganizerOptions(source, destination, Mode.TYPE), progress=False)
+    organize(OrganizerOptions(source, destination, Mode.TYPE))
     run_id = _lines(_records(destination)[0])[0]["id"]
     entry = index_dir() / f"{run_id}.json"
     assert json.loads(entry.read_text(encoding="utf-8")) == {
@@ -297,8 +300,8 @@ def _fail_move(_source: Path, _target: Path) -> None:
 
 def test_no_record_when_every_file_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     source, destination = _source_with(tmp_path, "a.txt", "b.txt")
-    monkeypatch.setattr(core, "move_without_overwrite", _fail_move)
-    result = organize(OrganizerOptions(source, destination, Mode.TYPE), progress=False)
+    monkeypatch.setattr(fs, "move_without_overwrite", _fail_move)
+    result = organize(OrganizerOptions(source, destination, Mode.TYPE))
     assert result.failed == 2
     assert _records(destination) == []
     assert list(index_dir().iterdir()) == []
@@ -337,7 +340,7 @@ def test_failed_record_write_stops_further_moves(
         return real_write(fd, data)
 
     monkeypatch.setattr(history.os, "write", disk_full_on_b)
-    result = organize(OrganizerOptions(source, destination, Mode.TYPE), progress=False)
+    result = organize(OrganizerOptions(source, destination, Mode.TYPE))
     assert (result.moved, result.failed) == (2, 1)
     assert (source / "c.txt").exists()
     loaded = load_pending_run(destination.resolve())
