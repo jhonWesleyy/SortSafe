@@ -5,21 +5,15 @@ import logging
 import os
 import shutil
 import stat
-from collections.abc import Iterator
 from dataclasses import dataclass
-from datetime import datetime
-from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING
 
-if TYPE_CHECKING:
-    from sortsafe.rules import Rules
+from sortsafe.domain.categories import EXTENSION_TYPES, Mode
+from sortsafe.domain.errors import OrganizerError
+from sortsafe.domain.planning import candidate_paths, target_parts
+from sortsafe.domain.rules import Rules
 
-
-class Mode(StrEnum):
-    TYPE = "tipo"
-    DATE = "data"
-    HYBRID = "hibrido"
+__all__ = ["EXTENSION_TYPES", "Mode", "OrganizerError"]
 
 
 @dataclass(frozen=True)
@@ -40,46 +34,6 @@ class RunSummary:
     rules: Path | None = None
 
 
-EXTENSION_TYPES: dict[str, str] = {
-    ".jpg": "Imagens",
-    ".jpeg": "Imagens",
-    ".png": "Imagens",
-    ".gif": "Imagens",
-    ".webp": "Imagens",
-    ".bmp": "Imagens",
-    ".svg": "Imagens",
-    ".pdf": "Documentos",
-    ".doc": "Documentos",
-    ".docx": "Documentos",
-    ".odt": "Documentos",
-    ".txt": "Documentos",
-    ".rtf": "Documentos",
-    ".xls": "Planilhas",
-    ".xlsx": "Planilhas",
-    ".csv": "Planilhas",
-    ".ods": "Planilhas",
-    ".ppt": "Apresentacoes",
-    ".pptx": "Apresentacoes",
-    ".odp": "Apresentacoes",
-    ".mp4": "Videos",
-    ".mkv": "Videos",
-    ".mov": "Videos",
-    ".avi": "Videos",
-    ".mp3": "Audio",
-    ".wav": "Audio",
-    ".flac": "Audio",
-    ".m4a": "Audio",
-    ".zip": "Compactados",
-    ".rar": "Compactados",
-    ".7z": "Compactados",
-    ".tar": "Compactados",
-}
-
-
-class OrganizerError(ValueError):
-    """Erro de validação dos caminhos ou opções."""
-
-
 def validate_paths(source: Path, destination: Path) -> tuple[Path, Path]:
     """Valida e normaliza caminhos antes de qualquer operação de arquivo."""
     source = source.expanduser().resolve()
@@ -97,35 +51,15 @@ def validate_paths(source: Path, destination: Path) -> tuple[Path, Path]:
     return source, destination
 
 
-def _category(path: Path) -> str:
-    return EXTENSION_TYPES.get(path.suffix.lower(), "Outros")
-
-
 def _target_for(path: Path, destination: Path, mode: Mode, rules: Rules | None) -> Path:
-    date = datetime.fromtimestamp(path.stat().st_mtime)
-    category = rules.folder_for(path.name) if rules else (_category(path),)
-    parts: tuple[str, ...]
-    if mode is Mode.TYPE:
-        parts = category
-    elif mode is Mode.DATE:
-        parts = (str(date.year), f"{date.month:02d}")
-    else:
-        parts = (*category, str(date.year), f"{date.month:02d}")
+    parts = target_parts(path.name, path.stat().st_mtime, mode, rules)
     return destination.joinpath(*parts, path.name)
-
-
-def _candidate_paths(path: Path) -> Iterator[Path]:
-    yield path
-    index = 1
-    while True:
-        yield path.with_name(f"{path.stem} ({index}){path.suffix}")
-        index += 1
 
 
 def collision_safe_path(path: Path, reserved: set[Path]) -> Path:
     return next(
         candidate
-        for candidate in _candidate_paths(path)
+        for candidate in candidate_paths(path)
         if candidate not in reserved and not os.path.lexists(candidate)
     )
 
@@ -187,7 +121,7 @@ def move_without_overwrite(source: Path, target: Path) -> None:
 
 
 def move_to_free_path(source: Path, target: Path) -> Path:
-    for candidate in _candidate_paths(target):
+    for candidate in candidate_paths(target):
         try:
             move_without_overwrite(source, candidate)
         except FileExistsError:

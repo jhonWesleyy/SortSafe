@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from sortsafe.core import (
-    OrganizerError,
     close_log,
     collision_safe_path,
     configure_log,
@@ -14,14 +13,8 @@ from sortsafe.core import (
     printable,
     show_progress,
 )
+from sortsafe.domain.errors import NothingToUndoError, OrganizerError
 from sortsafe.history import load_pending_run, mark_undone
-
-
-class NothingToUndoError(OrganizerError):
-    """Não há execução pendente para desfazer no destino."""
-
-    def __init__(self, destination: Path) -> None:
-        super().__init__(f"Nada para desfazer em {destination}.")
 
 
 @dataclass(frozen=True)
