@@ -41,16 +41,14 @@ def is_forbidden(name: str, forbidden: set[str]) -> bool:
     )
 
 
-USE_CASES_AND_CLI = {"organize", "undo", "cli"}
+# Entradas e casos de uso; o resto do nível superior é casca.
+NOT_SHELL = {"organize", "undo", "cli", "__init__", "__main__"}
+DYNAMIC_IMPORT_MODULES = {"importlib", "runpy", "pkgutil"}
 
 
 def shell_modules() -> set[str]:
-    """Módulos de nível superior que não são casos de uso, CLI nem o `__init__` do pacote."""
-    return {
-        path.stem
-        for path in SRC.glob("*.py")
-        if path.stem not in USE_CASES_AND_CLI and path.stem != "__init__"
-    }
+    """Módulos de nível superior que não são casos de uso, CLI nem pontos de entrada."""
+    return {path.stem for path in SRC.glob("*.py") if path.stem not in NOT_SHELL}
 
 
 def imports_of(module_names: set[str]) -> Iterator[tuple[str, str]]:
@@ -125,26 +123,33 @@ def test_checker_flags_relative_imports_in_shell() -> None:
 
 
 def test_shell_modules_are_discovered() -> None:
-    # Um módulo novo no nível superior entra nas regras da casca sem editar este teste.
+    # Falha de propósito quando surge um módulo novo no nível superior: ele entra nas regras da
+    # casca automaticamente, e este teste obriga a confirmar que é isso mesmo.
     assert shell_modules() == {"fs", "log", "history", "rules_file"}
 
 
 def test_no_star_or_dynamic_imports() -> None:
-    # `import *` e importlib/__import__ escondem do teste o que está sendo importado.
+    # `import *` e imports dinâmicos escondem do teste o que está sendo importado.
     offenders: list[str] = []
     for path, tree in parsed_modules():
         for node in ast.walk(tree):
             match node:
                 case ast.ImportFrom(names=names) if any(a.name == "*" for a in names):
                     offenders.append(f"{path.name}:{node.lineno} usa import *")
-                case ast.ImportFrom(module=module) if (module or "").split(".")[0] == "importlib":
-                    offenders.append(f"{path.name}:{node.lineno} importa importlib")
-                case ast.Import(names=names) if any(
-                    a.name.split(".")[0] == "importlib" for a in names
-                ):
-                    offenders.append(f"{path.name}:{node.lineno} importa importlib")
-                case ast.Name(id="__import__"):
+                case ast.ImportFrom(module=module) if (module or "").split(".")[
+                    0
+                ] in DYNAMIC_IMPORT_MODULES:
+                    offenders.append(f"{path.name}:{node.lineno} importa {module}")
+                case ast.Import(names=names):
+                    offenders.extend(
+                        f"{path.name}:{node.lineno} importa {a.name}"
+                        for a in names
+                        if a.name.split(".")[0] in DYNAMIC_IMPORT_MODULES
+                    )
+                case ast.Name(id="__import__") | ast.Attribute(attr="__import__"):
                     offenders.append(f"{path.name}:{node.lineno} usa __import__")
+                case ast.Constant(value="__import__"):
+                    offenders.append(f"{path.name}:{node.lineno} cita __import__")
                 case _:
                     pass
     assert not offenders, offenders

@@ -142,3 +142,24 @@ def test_unsearchable_destination_rules_are_not_silently_skipped(tmp_path: Path)
     assert str(error.value).startswith(
         f"Não foi possível ler o arquivo de regras {destination / 'sortsafe.toml'}: "
     )
+
+
+def test_destination_under_a_file_has_no_rules(tmp_path: Path) -> None:
+    # O erro real (o pai do destino é um arquivo) aparece depois, ao criar o destino.
+    (tmp_path / "arquivo").write_text("x")
+    assert find_rules(tmp_path / "arquivo" / "dest", None) is None
+
+
+def test_read_error_without_strerror_is_still_explained(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "regras.toml"
+    path.write_text("versao = 1\n")
+
+    def failing_fstat(fd: int) -> os.stat_result:
+        raise OSError("falha sem código")
+
+    monkeypatch.setattr(rules_file.os, "fstat", failing_fstat)
+    with pytest.raises(OrganizerError) as error:
+        load_rules(path, follow_symlinks=True)
+    assert str(error.value) == f"Não foi possível ler o arquivo de regras {path}: falha sem código"

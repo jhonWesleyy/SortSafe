@@ -2,7 +2,7 @@
 
 Todas as mudanças relevantes do SortSafe. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o projeto usa [versionamento semântico](https://semver.org/lang/pt-BR/).
 
-## [0.2.0] — 2026-10-20
+## [0.2.0] - 2026-10-20
 
 ### Adicionado
 
@@ -11,17 +11,21 @@ Todas as mudanças relevantes do SortSafe. O formato segue o [Keep a Changelog](
 - **Regras personalizadas** (`sortsafe.toml`, ou `--regras ARQUIVO`): escolhem a pasta de cada arquivo por padrão de nome e/ou extensão, renomeiam as categorias embutidas e definem o modo padrão (`tipo` ou `hibrido`). Há exemplos prontos de PARA e Johnny.Decimal em `docs/exemplos/`.
 - Script de medição de desempenho (`scripts/benchmark.py`), fora do pacote.
 
+### Corrigido
+
+- Erros ao ler o arquivo de regras (permissão, falha de leitura, ciclo de links) dizem qual arquivo e o motivo, em vez de uma mensagem crua do sistema.
+
 ### Alterado
 
 - **Python 3.14 ou mais novo** é o mínimo. O CI testa o 3.14 (Linux e macOS) e o 3.15 (Linux).
-- O código foi separado em camadas: um núcleo puro (`sortsafe.domain`), módulos que acessam o disco (`fs`, `log`, `history`, `rules_file`), os casos de uso (`organize`, `undo`) e a CLI. Um teste de arquitetura garante essa separação. A saída, os códigos de saída e os formatos de arquivo não mudaram.
+- O código foi separado em camadas: um núcleo puro (`sortsafe.domain`), módulos que acessam o disco (`fs`, `log`, `history`, `rules_file`), os casos de uso (`organize`, `undo`) e a CLI. Um teste de arquitetura garante essa separação. A saída, os códigos de saída e os formatos de arquivo continuam os mesmos.
 
 ### Segurança
 
 - O desfazer só aceita registros válidos e privados. Ele recusa registros que sejam links simbólicos, que pertençam a outro usuário ou possam ser alterados por outros, ou que não constem no índice local. Também recusa linhas que levem arquivos para fora da origem, que tirem arquivos de fora do destino ou que envolvam nomes ocultos.
 - As regras só escolhem subpastas do destino: pastas absolutas, com `..` ou com partes ocultas são recusadas, e o `sortsafe.toml` do destino é lido sem seguir links simbólicos.
 
-## 0.1.0 — 2026-10-18
+## 0.1.0 - 2026-10-18
 
 ### Adicionado
 

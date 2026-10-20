@@ -14,7 +14,7 @@ MAX_RULES_SIZE = 1024 * 1024
 
 
 def _unreadable(path: Path, exc: OSError) -> OrganizerError:
-    return OrganizerError(f"Não foi possível ler o arquivo de regras {path}: {exc.strerror}")
+    return OrganizerError(f"Não foi possível ler o arquivo de regras {path}: {exc.strerror or exc}")
 
 
 def load_rules(path: Path, *, follow_symlinks: bool) -> Rules:
@@ -59,7 +59,9 @@ def find_rules(destination: Path, explicit: Path | None) -> Rules | None:
     # lstat em vez de lexists: um destino que não pode ser lido não pode esconder as regras.
     try:
         os.lstat(candidate)
-    except FileNotFoundError:
+    except FileNotFoundError, NotADirectoryError:
+        # Destino ainda inexistente, ou sob um arquivo: aí não há regras, e o erro real (se
+        # houver) aparece ao criar o destino.
         return None
     except OSError as exc:
         raise _unreadable(candidate, exc) from None
