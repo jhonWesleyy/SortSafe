@@ -1,0 +1,35 @@
+# Changelog
+
+Todas as mudanças relevantes do SortSafe. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o projeto usa [versionamento semântico](https://semver.org/lang/pt-BR/).
+
+## [0.2.0] — 2026-10-20
+
+### Adicionado
+
+- **`sortsafe desfazer`**: devolve à origem os arquivos da organização mais recente ainda não desfeita naquele destino. Funciona como pilha e tem `--dry-run`. Nunca sobrescreve: se o nome original estiver ocupado, o arquivo volta com sufixo `(n)`. Arquivos que sumiram do destino são pulados, e só são removidas as pastas que a própria organização criou.
+- **Registro de cada execução** em `<destino>/.sortsafe/execucoes/`, conferido num índice privado da sua conta (`~/.local/state/sortsafe/`). Por isso só é possível desfazer organizações feitas por você, neste computador.
+- **Regras personalizadas** (`sortsafe.toml`, ou `--regras ARQUIVO`): escolhem a pasta de cada arquivo por padrão de nome e/ou extensão, renomeiam as categorias embutidas e definem o modo padrão (`tipo` ou `hibrido`). Há exemplos prontos de PARA e Johnny.Decimal em `docs/exemplos/`.
+- Script de medição de desempenho (`scripts/benchmark.py`), fora do pacote.
+
+### Alterado
+
+- **Python 3.14 ou mais novo** é o mínimo. O CI testa o 3.14 (Linux e macOS) e o 3.15 (Linux).
+- O código foi separado em camadas: um núcleo puro (`sortsafe.domain`), módulos que acessam o disco (`fs`, `log`, `history`, `rules_file`), os casos de uso (`organize`, `undo`) e a CLI. Um teste de arquitetura garante essa separação. A saída, os códigos de saída e os formatos de arquivo não mudaram.
+
+### Segurança
+
+- O desfazer só aceita registros válidos e privados. Ele recusa registros que sejam links simbólicos, que pertençam a outro usuário ou possam ser alterados por outros, ou que não constem no índice local. Também recusa linhas que levem arquivos para fora da origem, que tirem arquivos de fora do destino ou que envolvam nomes ocultos.
+- As regras só escolhem subpastas do destino: pastas absolutas, com `..` ou com partes ocultas são recusadas, e o `sortsafe.toml` do destino é lido sem seguir links simbólicos.
+
+## 0.1.0 — 2026-10-18
+
+### Adicionado
+
+- Organização dos arquivos do primeiro nível de uma pasta por tipo, data (ano/mês) ou ambos (`--modo tipo|data|hibrido`), com `--dry-run`, barra de progresso e log em `<destino>/sortsafe.log`.
+- Movimentação atômica que nunca sobrescreve: colisões ganham sufixo `(n)`, inclusive quando outro programa cria o arquivo no meio da execução.
+- Arquivos ocultos e subpastas da origem são ignorados; o destino não pode ficar dentro da origem; o log não segue links simbólicos e escapa caracteres de controle dos nomes.
+- Subpastas de categoria que sejam links simbólicos são recusadas, para um link plantado no destino não desviar arquivos.
+- A ajuda do `--modo` descreve a estrutura que cada modo cria.
+- CI no GitHub Actions (Ruff, Pyright estrito e pytest).
+
+[0.2.0]: https://github.com/jhonWesleyy/SortSafe/releases/tag/v0.2.0

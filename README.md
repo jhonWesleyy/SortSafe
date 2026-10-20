@@ -417,8 +417,11 @@ SortSafe/
 │   ├── test_rules.py        # validação e leitura das regras
 │   └── test_undo.py         # desfazer
 ├── docs/exemplos/       # regras prontas: PARA e Johnny.Decimal
+├── scripts/
+│   └── benchmark.py     # medição de desempenho (fora do pacote e do CI)
 ├── pyproject.toml       # metadados, dependências e configuração das ferramentas
 ├── uv.lock              # versões travadas das dependências de desenvolvimento
+├── CHANGELOG.md         # mudanças de cada versão
 ├── CLAUDE.md            # guia de arquitetura e regras para o Claude Code
 ├── LICENSE
 └── README.md
