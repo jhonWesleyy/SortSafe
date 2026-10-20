@@ -1,8 +1,10 @@
+import errno
 import os
 from pathlib import Path
 
 import pytest
 
+from sortsafe import rules_file
 from sortsafe.domain.categories import Mode
 from sortsafe.domain.errors import OrganizerError
 from sortsafe.rules_file import MAX_RULES_SIZE, find_rules, load_rules
@@ -98,3 +100,45 @@ def test_unreadable_rules_permission_is_explained(tmp_path: Path) -> None:
     finally:
         path.chmod(0o600)
     assert str(error.value).startswith(f"Não foi possível ler o arquivo de regras {path}: ")
+
+
+def test_read_error_after_open_is_explained(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "regras.toml"
+    path.write_text("versao = 1\n")
+
+    def failing_fstat(fd: int) -> os.stat_result:
+        raise OSError(errno.EIO, "Input/output error")
+
+    monkeypatch.setattr(rules_file.os, "fstat", failing_fstat)
+    with pytest.raises(OrganizerError) as error:
+        load_rules(path, follow_symlinks=True)
+    expected = f"Não foi possível ler o arquivo de regras {path}: Input/output error"
+    assert str(error.value) == expected
+
+
+def test_explicit_rules_symlink_loop_is_not_called_a_symlink(tmp_path: Path) -> None:
+    # Com --regras os links são seguidos; ELOOP aí significa ciclo, não "é um link".
+    first, second = tmp_path / "a.toml", tmp_path / "b.toml"
+    first.symlink_to(second)
+    second.symlink_to(first)
+    with pytest.raises(OrganizerError) as error:
+        find_rules(tmp_path, first)
+    assert str(error.value).startswith("Não foi possível ler o arquivo de regras ")
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root lê pastas mesmo sem permissão")
+def test_unsearchable_destination_rules_are_not_silently_skipped(tmp_path: Path) -> None:
+    destination = tmp_path / "destination"
+    destination.mkdir()
+    (destination / "sortsafe.toml").write_text("versao = 1\n")
+    destination.chmod(0o000)
+    try:
+        with pytest.raises(OrganizerError) as error:
+            find_rules(destination, None)
+    finally:
+        destination.chmod(0o700)
+    assert str(error.value).startswith(
+        f"Não foi possível ler o arquivo de regras {destination / 'sortsafe.toml'}: "
+    )

@@ -13,6 +13,10 @@ RULES_FILE = "sortsafe.toml"
 MAX_RULES_SIZE = 1024 * 1024
 
 
+def _unreadable(path: Path, exc: OSError) -> OrganizerError:
+    return OrganizerError(f"Não foi possível ler o arquivo de regras {path}: {exc.strerror}")
+
+
 def load_rules(path: Path, *, follow_symlinks: bool) -> Rules:
     """Lê e valida um arquivo de regras; sem `follow_symlinks`, recusa link simbólico."""
     flags = os.O_RDONLY | os.O_NONBLOCK | (0 if follow_symlinks else os.O_NOFOLLOW)
@@ -21,16 +25,17 @@ def load_rules(path: Path, *, follow_symlinks: bool) -> Rules:
     except FileNotFoundError:
         raise OrganizerError(f"Arquivo de regras não encontrado: {path}") from None
     except OSError as exc:
-        if exc.errno == errno.ELOOP:
+        # Sem seguir links, ELOOP quer dizer que o próprio arquivo é um link; seguindo, é ciclo.
+        if exc.errno == errno.ELOOP and not follow_symlinks:
             raise OrganizerError(f"O arquivo de regras é um link simbólico: {path}") from None
-        raise OrganizerError(
-            f"Não foi possível ler o arquivo de regras {path}: {exc.strerror}"
-        ) from None
+        raise _unreadable(path, exc) from None
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise OrganizerError(f"O arquivo de regras não é um arquivo comum: {path}")
         with os.fdopen(os.dup(fd), "rb") as file:
             raw = file.read(MAX_RULES_SIZE + 1)
+    except OSError as exc:
+        raise _unreadable(path, exc) from None
     finally:
         os.close(fd)
     if len(raw) > MAX_RULES_SIZE:
@@ -51,6 +56,11 @@ def find_rules(destination: Path, explicit: Path | None) -> Rules | None:
     if explicit is not None:
         return load_rules(explicit.expanduser().resolve(), follow_symlinks=True)
     candidate = destination / RULES_FILE
-    if not os.path.lexists(candidate):
+    # lstat em vez de lexists: um destino que não pode ser lido não pode esconder as regras.
+    try:
+        os.lstat(candidate)
+    except FileNotFoundError:
         return None
+    except OSError as exc:
+        raise _unreadable(candidate, exc) from None
     return load_rules(candidate, follow_symlinks=False)
