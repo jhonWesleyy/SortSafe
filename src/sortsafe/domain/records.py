@@ -106,6 +106,37 @@ def _path_in(path: Path, entry: dict[str, object], key: str) -> Path:
     return Path(value)
 
 
+def _has_hidden_part(path: Path, destination: Path) -> bool:
+    """Nada que a organização cria no destino tem parte oculta (ex.: `.sortsafe/`)."""
+    return any(part.startswith(".") for part in path.relative_to(destination).parts)
+
+
+def _parse_move(
+    path: Path, entry: dict[str, object], source: Path, destination: Path
+) -> tuple[Path, Path]:
+    original, current = _path_in(path, entry, "de"), _path_in(path, entry, "para")
+    if original.parent != source:
+        raise refuse(path, f"'de' fora da origem: {original}")
+    # A organização ignora ocultos, então uma linha com `de` oculto só pode ter sido
+    # forjada (ex.: para plantar um ~/.zshrc quando a origem é a pasta pessoal).
+    if original.name.startswith("."):
+        raise refuse(path, f"'de' é um arquivo oculto: {original}")
+    if destination not in current.parents:
+        raise refuse(path, f"'para' fora do destino: {current}")
+    if _has_hidden_part(current, destination):
+        raise refuse(path, f"'para' com parte oculta: {current}")
+    return original, current
+
+
+def _parse_dir(path: Path, entry: dict[str, object], destination: Path) -> Path:
+    folder = _path_in(path, entry, "caminho")
+    if destination not in folder.parents:
+        raise refuse(path, f"pasta fora do destino: {folder}")
+    if _has_hidden_part(folder, destination):
+        raise refuse(path, f"pasta com parte oculta: {folder}")
+    return folder
+
+
 def parse_record(path: Path, entries: list[dict[str, object]], destination: Path) -> RunRecord:
     """Valida as linhas de um registro; a checagem do índice local fica com quem lê o disco."""
     if not entries:
@@ -126,21 +157,9 @@ def parse_record(path: Path, entries: list[dict[str, object]], destination: Path
     for entry in entries[1:]:
         kind = entry.get("tipo")
         if kind == "movido":
-            original, current = _path_in(path, entry, "de"), _path_in(path, entry, "para")
-            if original.parent != source:
-                raise refuse(path, f"'de' fora da origem: {original}")
-            # A organização ignora ocultos, então uma linha com `de` oculto só pode ter sido
-            # forjada (ex.: para plantar um ~/.zshrc quando a origem é a pasta pessoal).
-            if original.name.startswith("."):
-                raise refuse(path, f"'de' é um arquivo oculto: {original}")
-            if destination not in current.parents:
-                raise refuse(path, f"'para' fora do destino: {current}")
-            moves.append((original, current))
+            moves.append(_parse_move(path, entry, source, destination))
         elif kind == "pasta":
-            folder = _path_in(path, entry, "caminho")
-            if destination not in folder.parents:
-                raise refuse(path, f"pasta fora do destino: {folder}")
-            created_dirs.append(folder)
+            created_dirs.append(_parse_dir(path, entry, destination))
         elif kind != "desfeita":
             raise refuse(path, f"tipo de linha desconhecido: {kind!r}")
     return RunRecord(path, run_id, source, destination, moves, created_dirs)
