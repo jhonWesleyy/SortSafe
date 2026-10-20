@@ -81,9 +81,7 @@ def _resolve_rules_and_mode(
     mode = options.mode or (rules.mode if rules else None) or Mode.HYBRID
     ignored_rules: Path | None = None
     if mode is Mode.DATE and rules:
-        # Só o sortsafe.toml do destino com o modo data vindo da linha de comando é ignorado;
-        # se as regras foram pedidas ou escolheram elas mesmas o modo data, é um engano.
-        if options.rules_path is not None or options.mode is None:
+        if options.rules_path is not None:
             raise OrganizerError("As regras não se aplicam ao modo data.")
         ignored_rules, rules = rules.path, None
     return rules, mode, ignored_rules

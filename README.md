@@ -220,7 +220,7 @@ Um arquivo `sortsafe.toml` diz para qual pasta do destino vai cada arquivo, por 
 
 ```toml
 versao = 1               # obrigatória
-modo = "tipo"            # opcional: tipo, data ou hibrido; --modo tem prioridade
+modo = "tipo"            # opcional: tipo ou hibrido; --modo tem prioridade
 
 # Regras em ordem: a primeira que servir decide a pasta.
 [[regras]]
@@ -238,7 +238,7 @@ Imagens = "Mídia/Imagens"
 Outros = "Diversos"
 ```
 
-Arquivos que não casam com nenhuma regra vão para a categoria embutida (com o nome de `[pastas]`, se houver). A pasta escolhida ocupa o lugar da categoria: no modo `tipo` fica `Finanças/Faturas/fatura.pdf`, no `hibrido` `Finanças/Faturas/2024/03/fatura.pdf`. O modo `data` não usa categorias, então as regras não valem nele (com `--regras` ou com `modo = "data"` no próprio arquivo, é erro; o `sortsafe.toml` do destino com `--modo data` na linha de comando é ignorado e o log avisa).
+Arquivos que não casam com nenhuma regra vão para a categoria embutida (com o nome de `[pastas]`, se houver). A pasta escolhida ocupa o lugar da categoria: no modo `tipo` fica `Finanças/Faturas/fatura.pdf`, no `hibrido` `Finanças/Faturas/2024/03/fatura.pdf`. O modo `data` não usa categorias, então as regras não valem nele (o arquivo não pode escolher `modo = "data"`; com `--regras` e `--modo data`, é erro; o `sortsafe.toml` do destino com `--modo data` na linha de comando é ignorado e o log avisa).
 
 Há exemplos prontos para dois métodos conhecidos: [PARA](docs/exemplos/para.toml) e [Johnny.Decimal](docs/exemplos/johnny-decimal.toml). Copie um deles para `<destino>/sortsafe.toml`, adapte e rode com `--dry-run` para conferir: qualquer erro no arquivo (chave desconhecida, pasta inválida...) recusa a execução antes de mover ou criar qualquer coisa, com uma mensagem que diz a regra e o motivo.
 

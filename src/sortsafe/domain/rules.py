@@ -115,8 +115,11 @@ def _parse(data: dict[str, Any]) -> tuple[Mode | None, dict[str, tuple[str, ...]
         raise _Invalid("versao", "só a versão 1 é aceita")
     mode = None
     if "modo" in data:
-        if not isinstance(data["modo"], str) or data["modo"] not in {m.value for m in Mode}:
-            raise _Invalid("modo", "use tipo, data ou hibrido")
+        if data["modo"] == Mode.DATE.value:
+            # O modo data não usa categorias, então as regras do próprio arquivo não valeriam.
+            raise _Invalid("modo", "use tipo ou hibrido (o modo data não usa regras)")
+        if data["modo"] not in (Mode.TYPE.value, Mode.HYBRID.value):
+            raise _Invalid("modo", "use tipo ou hibrido")
         mode = Mode(data["modo"])
     raw_folders = data.get("pastas", {})
     if not isinstance(raw_folders, dict):

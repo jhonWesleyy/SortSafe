@@ -87,6 +87,7 @@ def test_deeply_nested_toml_is_rejected(tmp_path: Path) -> None:
     assert str(error.value).startswith(f"Regras inválidas em {path}: ")
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root lê arquivos mesmo sem permissão")
 def test_unreadable_rules_permission_is_explained(tmp_path: Path) -> None:
     path = tmp_path / "regras.toml"
     path.write_text("versao = 1\n")
