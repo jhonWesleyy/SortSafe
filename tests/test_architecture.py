@@ -20,7 +20,11 @@ def imported_names(tree: ast.AST) -> Iterator[str]:
         if isinstance(node, ast.Import):
             yield from (alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
-            yield "." * node.level + (node.module or "")
+            module = "." * node.level + (node.module or "")
+            yield module
+            # `from pacote import modulo` também importa `pacote.modulo`.
+            separator = "" if module.endswith(".") else "."
+            yield from (f"{module}{separator}{alias.name}" for alias in node.names)
 
 
 def functions() -> Iterator[tuple[Path, ast.FunctionDef | ast.AsyncFunctionDef]]:
@@ -28,6 +32,13 @@ def functions() -> Iterator[tuple[Path, ast.FunctionDef | ast.AsyncFunctionDef]]
         for node in ast.walk(tree):
             if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
                 yield path, node
+
+
+def is_forbidden(name: str, forbidden: set[str]) -> bool:
+    """Import relativo (que esconderia o alvo) ou de um dos módulos proibidos ou de dentro dele."""
+    return name.startswith(".") or any(
+        name == module or name.startswith(f"{module}.") for module in forbidden
+    )
 
 
 def imports_of(module_names: set[str]) -> Iterator[tuple[str, str]]:
@@ -56,7 +67,7 @@ def test_shell_does_not_import_use_cases() -> None:
     offenders = [
         f"{module} importa {name}"
         for module, name in imports_of({"fs", "log", "history", "rules_file"})
-        if name in forbidden
+        if is_forbidden(name, forbidden)
     ]
     assert not offenders, offenders
 
@@ -65,7 +76,7 @@ def test_use_cases_do_not_import_cli() -> None:
     offenders = [
         f"{module} importa {name}"
         for module, name in imports_of({"organize", "undo"})
-        if name == "sortsafe.cli"
+        if is_forbidden(name, {"sortsafe.cli"})
     ]
     assert not offenders, offenders
 
@@ -87,3 +98,15 @@ def test_functions_are_short() -> None:
         if (length := (func.end_lineno or func.lineno) - func.lineno + 1) > MAX_FUNCTION_LINES
     ]
     assert not offenders, offenders
+
+
+def test_checker_sees_names_imported_from_a_package() -> None:
+    # `from sortsafe import organize` importa o módulo organize, não só o pacote.
+    names = set(imported_names(ast.parse("from sortsafe import organize")))
+    assert "sortsafe.organize" in names
+
+
+def test_checker_flags_relative_imports_in_shell() -> None:
+    assert is_forbidden(".organize", {"sortsafe.organize"})
+    assert is_forbidden("sortsafe.organize.organize", {"sortsafe.organize"})
+    assert not is_forbidden("sortsafe.domain.records", {"sortsafe.organize"})
