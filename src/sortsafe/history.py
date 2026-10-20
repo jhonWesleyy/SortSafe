@@ -3,22 +3,27 @@
 import errno
 import json
 import os
-import re
 import stat
-from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
 
-from sortsafe.core import OrganizerError
-
-if TYPE_CHECKING:
-    from sortsafe.core import Mode
+from sortsafe.domain.categories import Mode
+from sortsafe.domain.records import (
+    RUN_ID_PATTERN,
+    RunRecord,
+    dir_entry,
+    header_entry,
+    is_undone,
+    move_entry,
+    new_run_id,
+    parse_lines,
+    parse_record,
+    refuse,
+    undone_entry,
+)
 
 RECORDS_DIR = Path(".sortsafe") / "execucoes"
 INDEX_DIR = Path("sortsafe") / "execucoes"
-VERSION = 1
-RUN_ID_PATTERN = re.compile(r"\d{8}-\d{6}-[0-9a-f]{6}")
 
 
 def index_dir() -> Path:
@@ -31,16 +36,6 @@ def index_dir() -> Path:
     if not os.path.isabs(state):
         state = str(Path.home() / ".local" / "state")  # A especificação XDG manda ignorar.
     return Path(state) / INDEX_DIR
-
-
-def new_run_id(now: datetime) -> str:
-    """Identificador ordenável pelo tempo: AAAAMMDD-HHMMSS-<microssegundos em 6 hex>, em UTC.
-
-    UTC mantém a ordem após horário de verão ou troca de fuso; os microssegundos (e não um
-    sufixo aleatório) a mantêm com duas execuções no mesmo segundo.
-    """
-    now = now.astimezone(UTC)
-    return f"{now:%Y%m%d-%H%M%S}-{now.microsecond:06x}"
 
 
 def _make_private_dirs(base: Path, relative: Path) -> Path:
@@ -104,25 +99,15 @@ class RunRecorder:
             index_file.write(json.dumps(entry) + "\n")
         self._fd = os.open(folder / f"{run_id}.jsonl", flags, 0o600)
         self._paths.append(folder / f"{run_id}.jsonl")
-        self._write(
-            {
-                "tipo": "execucao",
-                "versao": VERSION,
-                "id": run_id,
-                "inicio": now.isoformat(timespec="seconds"),
-                "origem": str(self._source),
-                "destino": str(self._destination),
-                "modo": str(self._mode),
-            }
-        )
+        self._write(header_entry(run_id, now, self._source, self._destination, self._mode))
 
     def record_dir(self, path: Path) -> None:
         self.open()
-        self._write({"tipo": "pasta", "caminho": str(path)})
+        self._write(dir_entry(path))
 
     def record_move(self, source: Path, target: Path) -> None:
         self.open()
-        self._write({"tipo": "movido", "de": str(source), "para": str(target)})
+        self._write(move_entry(source, target))
         self._moved = True
 
     def close(self) -> None:
@@ -151,32 +136,14 @@ class RunRecorder:
             raise
 
 
-@dataclass(frozen=True)
-class RunRecord:
-    path: Path
-    run_id: str
-    source: Path
-    destination: Path
-    moves: list[tuple[Path, Path]]
-    created_dirs: list[Path]
-
-
-def _now() -> str:
-    return datetime.now().astimezone().isoformat(timespec="seconds")
-
-
-def _refuse(path: Path, reason: str) -> OrganizerError:
-    return OrganizerError(f"Registro recusado ({path}): {reason}.")
-
-
 def _check_private(path: Path, info: os.stat_result) -> None:
     """Só aceita registros do usuário atual que outros usuários não possam alterar."""
     if stat.S_ISLNK(info.st_mode):
-        raise _refuse(path, "é link simbólico")
+        raise refuse(path, "é link simbólico")
     if info.st_uid != os.getuid():
-        raise _refuse(path, "pertence a outro usuário")
+        raise refuse(path, "pertence a outro usuário")
     if info.st_mode & 0o022:
-        raise _refuse(path, "permissões abertas a outros usuários")
+        raise refuse(path, "permissões abertas a outros usuários")
 
 
 def _read_entries(path: Path) -> list[dict[str, object]]:
@@ -184,75 +151,18 @@ def _read_entries(path: Path) -> list[dict[str, object]]:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
     except OSError as exc:
         if path.is_symlink():
-            raise _refuse(path, "é link simbólico") from exc
+            raise refuse(path, "é link simbólico") from exc
         raise
     with open(fd, "rb") as file:
         _check_private(path, os.fstat(file.fileno()))
         data = file.read()
-    entries: list[dict[str, object]] = []
-    # O último pedaço não termina em quebra de linha: é uma linha incompleta (queda de energia,
-    # disco cheio) ou vazio. Ignorá-lo mantém desfazível o que foi registrado antes.
-    lines = data.split(b"\n")[:-1]
-    try:
-        for raw in lines:
-            if not raw.strip(b"\0 \t\r"):
-                continue
-            entry: object = json.loads(raw.decode("utf-8"))
-            if not isinstance(entry, dict):
-                raise ValueError("linha não é um objeto")
-            entries.append(cast(dict[str, object], entry))
-    except ValueError as exc:
-        raise _refuse(path, f"conteúdo malformado ({exc})") from exc
-    return entries
-
-
-def _path_in(path: Path, entry: dict[str, object], key: str) -> Path:
-    """Lê um caminho absoluto e normalizado, sem componentes '..'."""
-    value = entry.get(key)
-    if (
-        not isinstance(value, str)
-        or not os.path.isabs(value)
-        or os.path.normpath(value) != value
-        or ".." in Path(value).parts
-    ):
-        raise _refuse(path, f"caminho inválido em '{key}'")
-    return Path(value)
+    return parse_lines(path, data)
 
 
 def _parse(path: Path, entries: list[dict[str, object]], destination: Path) -> RunRecord:
-    if not entries:
-        raise _refuse(path, "registro vazio")
-    header = entries[0]
-    if header.get("tipo") != "execucao" or header.get("versao") != VERSION:
-        raise _refuse(path, "cabeçalho ausente ou versão desconhecida")
-    if header.get("destino") != str(destination):
-        raise _refuse(path, "o registro pertence a outro destino")
-    run_id = header.get("id")
-    if not isinstance(run_id, str) or not RUN_ID_PATTERN.fullmatch(run_id) or run_id != path.stem:
-        raise _refuse(path, "identificador inválido")
-    source = _path_in(path, header, "origem")
-    moves: list[tuple[Path, Path]] = []
-    created_dirs: list[Path] = []
-    # A comparação é léxica (sem resolve(), que seguiria links), e os caminhos já estão
-    # normalizados por _path_in.
-    for entry in entries[1:]:
-        kind = entry.get("tipo")
-        if kind == "movido":
-            original, current = _path_in(path, entry, "de"), _path_in(path, entry, "para")
-            if original.parent != source:
-                raise _refuse(path, f"'de' fora da origem: {original}")
-            if destination not in current.parents:
-                raise _refuse(path, f"'para' fora do destino: {current}")
-            moves.append((original, current))
-        elif kind == "pasta":
-            folder = _path_in(path, entry, "caminho")
-            if destination not in folder.parents:
-                raise _refuse(path, f"pasta fora do destino: {folder}")
-            created_dirs.append(folder)
-        elif kind != "desfeita":
-            raise _refuse(path, f"tipo de linha desconhecido: {kind!r}")
-    _check_index(path, run_id, source, destination)
-    return RunRecord(path, run_id, source, destination, moves, created_dirs)
+    record = parse_record(path, entries, destination)
+    _check_index(path, record.run_id, record.source, destination)
+    return record
 
 
 def _check_index(path: Path, run_id: str, source: Path, destination: Path) -> None:
@@ -263,13 +173,13 @@ def _check_index(path: Path, run_id: str, source: Path, destination: Path) -> No
             info = os.lstat(folder)
             _check_private(folder, info)
             if not stat.S_ISDIR(info.st_mode):
-                raise _refuse(folder, "não é uma pasta")
+                raise refuse(folder, "não é uma pasta")
         entries = _read_entries(index / f"{run_id}.json")
     except FileNotFoundError as exc:
-        raise _refuse(path, "a execução não consta no índice deste usuário") from exc
+        raise refuse(path, "a execução não consta no índice deste usuário") from exc
     expected = {"id": run_id, "origem": str(source), "destino": str(destination)}
     if entries != [expected]:
-        raise _refuse(path, "o registro não confere com o índice deste usuário")
+        raise refuse(path, "o registro não confere com o índice deste usuário")
 
 
 def load_pending_run(destination: Path) -> RunRecord | None:
@@ -286,13 +196,13 @@ def load_pending_run(destination: Path) -> RunRecord | None:
         info = os.lstat(folder)
         _check_private(folder, info)
         if not stat.S_ISDIR(info.st_mode):
-            raise _refuse(folder, "não é uma pasta")
+            raise refuse(folder, "não é uma pasta")
     # O filtro pelo formato do id ignora arquivos alheios, como os "._*" que o macOS cria em
     # discos exFAT/FAT/SMB.
     records = [path for path in folder.glob("*.jsonl") if RUN_ID_PATTERN.fullmatch(path.stem)]
     for path in sorted(records, reverse=True):
         entries = _read_entries(path)
-        if any(entry.get("tipo") == "desfeita" for entry in entries):
+        if is_undone(entries):
             continue
         return _parse(path, entries, destination)
     return None
@@ -300,13 +210,9 @@ def load_pending_run(destination: Path) -> RunRecord | None:
 
 def mark_undone(record: RunRecord, *, returned: int, not_found: int, failed: int) -> None:
     """Acrescenta a linha 'desfeita', que faz o próximo desfazer ir à execução anterior."""
-    entry = {
-        "tipo": "desfeita",
-        "em": _now(),
-        "devolvidos": returned,
-        "nao_encontrados": not_found,
-        "falhas": failed,
-    }
+    entry = undone_entry(
+        datetime.now().astimezone(), returned=returned, not_found=not_found, failed=failed
+    )
     fd = os.open(record.path, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW)
     with open(fd, "w", encoding="utf-8") as file:
         file.write(json.dumps(entry) + "\n")

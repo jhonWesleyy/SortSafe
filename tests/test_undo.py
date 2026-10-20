@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 from pathlib import Path
@@ -7,7 +8,7 @@ import pytest
 from sortsafe import core
 from sortsafe import undo as undo_module
 from sortsafe.core import Mode, OrganizerOptions, organize
-from sortsafe.history import load_pending_run
+from sortsafe.history import index_dir, load_pending_run
 from sortsafe.undo import NothingToUndoError, undo
 
 
@@ -216,3 +217,47 @@ def test_undo_after_run_with_rules(tmp_path: Path) -> None:
     undo(destination, progress=False)
     assert (source / "a.txt").exists()
     assert not (destination / "A").exists()
+
+
+def test_golden_record_is_undoable(tmp_path: Path) -> None:
+    """Caracteriza o formato atual do registro: escrito à mão, ainda precisa ser desfazível."""
+    base = tmp_path.resolve()
+    source, destination = base / "source", base / "destination"
+    source.mkdir()
+    target = destination / "Documentos" / "a.txt"
+    target.parent.mkdir(parents=True)
+    target.write_text("a")
+    run_id = "20261018-143005-0a1b2c"
+    lines = [
+        {
+            "tipo": "execucao",
+            "versao": 1,
+            "id": run_id,
+            "inicio": "2026-10-18T14:30:05-03:00",
+            "origem": str(source),
+            "destino": str(destination),
+            "modo": "tipo",
+        },
+        {"tipo": "pasta", "caminho": str(target.parent)},
+        {"tipo": "movido", "de": str(source / "a.txt"), "para": str(target)},
+    ]
+    records = destination / ".sortsafe" / "execucoes"
+    records.mkdir(parents=True)
+    for folder in (records.parent, records):
+        folder.chmod(0o700)
+    record = records / f"{run_id}.jsonl"
+    record.write_text("".join(json.dumps(line) + "\n" for line in lines))
+    record.chmod(0o600)
+    index = index_dir()
+    index.mkdir(parents=True)
+    for folder in (index.parent, index):
+        folder.chmod(0o700)
+    entry = {"id": run_id, "origem": str(source), "destino": str(destination)}
+    (index / f"{run_id}.json").write_text(json.dumps(entry) + "\n")
+    (index / f"{run_id}.json").chmod(0o600)
+
+    summary = undo(destination, progress=False)
+
+    assert (summary.returned, summary.not_found, summary.failed) == (1, [], [])
+    assert (source / "a.txt").read_text() == "a"
+    assert not target.parent.exists()

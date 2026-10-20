@@ -10,7 +10,8 @@ import pytest
 
 from sortsafe import core, history
 from sortsafe.core import Mode, OrganizerError, OrganizerOptions, organize
-from sortsafe.history import index_dir, load_pending_run, mark_undone, new_run_id
+from sortsafe.domain.records import new_run_id
+from sortsafe.history import index_dir, load_pending_run, mark_undone
 
 
 def _source_with(tmp_path: Path, *names: str) -> tuple[Path, Path]:
