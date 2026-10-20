@@ -41,6 +41,16 @@ def is_forbidden(name: str, forbidden: set[str]) -> bool:
     )
 
 
+# Entradas e casos de uso; o resto do nível superior é casca.
+NOT_SHELL = {"organize", "undo", "cli", "__init__", "__main__"}
+DYNAMIC_IMPORT_MODULES = {"importlib", "runpy", "pkgutil"}
+
+
+def shell_modules() -> set[str]:
+    """Módulos de nível superior que não são casos de uso, CLI nem pontos de entrada."""
+    return {path.stem for path in SRC.glob("*.py") if path.stem not in NOT_SHELL}
+
+
 def imports_of(module_names: set[str]) -> Iterator[tuple[str, str]]:
     """Pares (módulo, importado) para os módulos de nível superior pedidos."""
     for path, tree in parsed_modules(SRC):
@@ -66,7 +76,7 @@ def test_shell_does_not_import_use_cases() -> None:
     forbidden = {"sortsafe.organize", "sortsafe.undo", "sortsafe.cli"}
     offenders = [
         f"{module} importa {name}"
-        for module, name in imports_of({"fs", "log", "history", "rules_file"})
+        for module, name in imports_of(shell_modules())
         if is_forbidden(name, forbidden)
     ]
     assert not offenders, offenders
@@ -110,3 +120,36 @@ def test_checker_flags_relative_imports_in_shell() -> None:
     assert is_forbidden(".organize", {"sortsafe.organize"})
     assert is_forbidden("sortsafe.organize.organize", {"sortsafe.organize"})
     assert not is_forbidden("sortsafe.domain.records", {"sortsafe.organize"})
+
+
+def test_shell_modules_are_discovered() -> None:
+    # Falha de propósito quando surge um módulo novo no nível superior: ele entra nas regras da
+    # casca automaticamente, e este teste obriga a confirmar que é isso mesmo.
+    assert shell_modules() == {"fs", "log", "history", "rules_file"}
+
+
+def test_no_star_or_dynamic_imports() -> None:
+    # `import *` e imports dinâmicos escondem do teste o que está sendo importado.
+    offenders: list[str] = []
+    for path, tree in parsed_modules():
+        for node in ast.walk(tree):
+            match node:
+                case ast.ImportFrom(names=names) if any(a.name == "*" for a in names):
+                    offenders.append(f"{path.name}:{node.lineno} usa import *")
+                case ast.ImportFrom(module=module) if (module or "").split(".")[
+                    0
+                ] in DYNAMIC_IMPORT_MODULES:
+                    offenders.append(f"{path.name}:{node.lineno} importa {module}")
+                case ast.Import(names=names):
+                    offenders.extend(
+                        f"{path.name}:{node.lineno} importa {a.name}"
+                        for a in names
+                        if a.name.split(".")[0] in DYNAMIC_IMPORT_MODULES
+                    )
+                case ast.Name(id="__import__") | ast.Attribute(attr="__import__"):
+                    offenders.append(f"{path.name}:{node.lineno} usa __import__")
+                case ast.Constant(value="__import__"):
+                    offenders.append(f"{path.name}:{node.lineno} cita __import__")
+                case _:
+                    pass
+    assert not offenders, offenders

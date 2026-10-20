@@ -221,6 +221,13 @@ def test_undo_after_run_with_rules(tmp_path: Path) -> None:
     assert not (destination / "A").exists()
 
 
+def _write_private(path: Path, text: str) -> None:
+    """Cria o arquivo já com 0o600, como o RunRecorder faz, sem passar por outro modo."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with open(fd, "w", encoding="utf-8") as file:
+        file.write(text)
+
+
 def test_golden_record_is_undoable(tmp_path: Path) -> None:
     """Caracteriza o formato atual do registro: escrito à mão, ainda precisa ser desfazível."""
     base = tmp_path.resolve()
@@ -247,16 +254,13 @@ def test_golden_record_is_undoable(tmp_path: Path) -> None:
     records.mkdir(parents=True)
     for folder in (records.parent, records):
         folder.chmod(0o700)
-    record = records / f"{run_id}.jsonl"
-    record.write_text("".join(json.dumps(line) + "\n" for line in lines))
-    record.chmod(0o600)
+    _write_private(records / f"{run_id}.jsonl", "".join(json.dumps(line) + "\n" for line in lines))
     index = index_dir()
     index.mkdir(parents=True)
     for folder in (index.parent, index):
         folder.chmod(0o700)
     entry = {"id": run_id, "origem": str(source), "destino": str(destination)}
-    (index / f"{run_id}.json").write_text(json.dumps(entry) + "\n")
-    (index / f"{run_id}.json").chmod(0o600)
+    _write_private(index / f"{run_id}.json", json.dumps(entry) + "\n")
 
     summary = undo(destination)
 

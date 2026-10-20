@@ -1,9 +1,10 @@
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
 
-from sortsafe import fs
+from sortsafe import __version__, fs
 from sortsafe.cli import main
 
 
@@ -279,3 +280,15 @@ def test_undo_progress_bar_is_shown_on_terminal(
     monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
     assert main() == 0
     assert "[" + "#" * 30 + "] 1/1" in capsys.readouterr().out
+
+
+def test_version_is_consistent(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pyproject = Path(__file__).resolve().parent.parent / "pyproject.toml"
+    declared = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["version"]
+    assert declared == __version__ == "0.2.0"
+    monkeypatch.setattr(sys, "argv", ["sortsafe", "--version"])
+    with pytest.raises(SystemExit):
+        main()
+    assert capsys.readouterr().out.strip() == "sortsafe 0.2.0"

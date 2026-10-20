@@ -289,7 +289,7 @@ Mover arquivos é uma operação que não perdoa erros. Estas são as regras que
 8. **Não segue links simbólicos plantados no destino.** Se `sortsafe.log` for um link, a execução é recusada antes de mover qualquer arquivo; se uma subpasta de categoria (como `Documentos/`) for um link, os arquivos destinados a ela não são movidos e a falha é registrada. Assim, ninguém consegue desviar seus arquivos ou fazer o log escrever em outro arquivo.
 9. **O log não pode ser forjado por nomes de arquivo.** Caracteres de controle em nomes (como quebras de linha) são escapados (`\n`) antes de irem para o log.
 10. **Toda organização pode ser desfeita**, com as mesmas garantias: o desfazer nunca sobrescreve e não segue links simbólicos plantados no destino.
-11. **O registro do desfazer não pode ser usado para mover arquivos para outros lugares.** A pasta `.sortsafe/` é criada só para o seu usuário (`0700`, arquivos `0600`), e o desfazer recusa registros que sejam links simbólicos, pertençam a outro usuário ou possam ser alterados por outros. Cada arquivo só pode voltar **diretamente** para a origem registrada, nunca com nome oculto (que a organização jamais move), e só pode sair de **dentro** do destino; uma única linha fora dessas regras invalida o registro inteiro. Além disso, cada execução precisa constar num índice privado guardado na sua conta (fora do destino), então um registro forjado — por exemplo, num disco externo preparado em outro computador — é recusado.
+11. **O registro do desfazer não pode ser usado para mover arquivos para outros lugares.** A pasta `.sortsafe/` é criada só para o seu usuário (`0700`, arquivos `0600`), e o desfazer recusa registros que sejam links simbólicos, pertençam a outro usuário ou possam ser alterados por outros. Cada arquivo só pode voltar **diretamente** para a origem registrada, nunca com nome oculto (que a organização jamais move), e só pode sair de **dentro** do destino, nunca de uma pasta oculta dele (como a `.sortsafe/`); uma única linha fora dessas regras invalida o registro inteiro. Além disso, cada execução precisa constar num índice privado guardado na sua conta (fora do destino), então um registro forjado — por exemplo, num disco externo preparado em outro computador — é recusado.
 12. **Regras personalizadas só escolhem subpastas do destino.** Uma `pasta` precisa ser relativa, sem `..` e sem partes começando com `.` (o que protege a `.sortsafe/`); o nome do arquivo nunca vem da regra, então colisões continuam ganhando sufixo. O `sortsafe.toml` do destino é lido sem seguir links simbólicos e com limite de 1 MiB.
 
 <details>
@@ -384,7 +384,6 @@ flowchart TD
 | `history.RunRecorder` / `load_pending_run` | Grava o registro JSON Lines de cada execução e o lê e valida no desfazer |
 | `undo(destination, *, dry_run, on_progress)` | Ponto de entrada do desfazer; devolve um `UndoSummary` |
 | `domain/` | Núcleo puro, sem disco nem log: categorias (`EXTENSION_TYPES`), regras, planejamento do alvo e formato dos registros |
-| `EXTENSION_TYPES` | Mapa de extensão → categoria |
 | `rules_file.find_rules` / `Rules.folder_for` | Lê e valida o `sortsafe.toml` e escolhe a pasta de cada arquivo |
 
 ## Estrutura do projeto
@@ -401,6 +400,7 @@ SortSafe/
 │   ├── history.py       # registro estruturado de cada execução
 │   ├── rules_file.py    # leitura do arquivo de regras
 │   └── domain/          # núcleo puro, sem E/S
+│       ├── __init__.py
 │       ├── errors.py        # OrganizerError e NothingToUndoError
 │       ├── categories.py    # Mode, EXTENSION_TYPES e category_for
 │       ├── rules.py         # Rules e parse_rules
@@ -417,8 +417,11 @@ SortSafe/
 │   ├── test_rules.py        # validação e leitura das regras
 │   └── test_undo.py         # desfazer
 ├── docs/exemplos/       # regras prontas: PARA e Johnny.Decimal
+├── scripts/
+│   └── benchmark.py     # medição de desempenho (fora do pacote e do CI)
 ├── pyproject.toml       # metadados, dependências e configuração das ferramentas
 ├── uv.lock              # versões travadas das dependências de desenvolvimento
+├── CHANGELOG.md         # mudanças de cada versão
 ├── CLAUDE.md            # guia de arquitetura e regras para o Claude Code
 ├── LICENSE
 └── README.md

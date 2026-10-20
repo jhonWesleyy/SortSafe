@@ -14,7 +14,7 @@ import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 EXTENSIONS = (".txt", ".png", ".pdf", ".zip", ".xyz")
 
@@ -25,25 +25,27 @@ def make_source(source: Path, count: int) -> None:
         (source / f"arquivo_{index:06d}{EXTENSIONS[index % len(EXTENSIONS)]}").write_bytes(b"x")
 
 
-def load_runner() -> tuple[Callable[[Path, Path, bool], object], Any]:
-    """Devolve (executar, módulo Mode) para a API disponível."""
+def load_runner() -> Callable[[Path, Path, bool], object]:
+    """Devolve a função que executa uma organização, na API disponível (nova ou antiga)."""
     try:
-        from sortsafe.domain.categories import Mode  # pyright: ignore
-        from sortsafe.organize import OrganizerOptions, organize  # pyright: ignore
+        from sortsafe.domain.categories import Mode
+        from sortsafe.organize import OrganizerOptions, organize
 
         def run_new(source: Path, destination: Path, dry_run: bool) -> object:
             return organize(OrganizerOptions(source, destination, Mode.HYBRID, dry_run))
 
-        return run_new, Mode
+        return run_new
     except ImportError:
-        from sortsafe.core import Mode, OrganizerOptions, organize  # pyright: ignore
+        # A API antiga (commit 68f7a8f e anteriores), usada como linha de base; sem tipos aqui.
+        from sortsafe import core  # pyright: ignore[reportAttributeAccessIssue, reportUnknownVariableType]
+
+        old = cast(Any, core)
 
         def run_old(source: Path, destination: Path, dry_run: bool) -> object:
-            return organize(
-                OrganizerOptions(source, destination, Mode.HYBRID, dry_run), progress=False
-            )
+            options = old.OrganizerOptions(source, destination, old.Mode.HYBRID, dry_run)
+            return old.organize(options, progress=False)
 
-        return run_old, Mode
+        return run_old
 
 
 def timed(
@@ -71,7 +73,7 @@ def main() -> None:
         import sortsafe
 
         print(f"sortsafe: {sortsafe.__file__}")
-        run, _ = load_runner()
+        run = load_runner()
 
         if args.profile:
             with tempfile.TemporaryDirectory() as tmp:

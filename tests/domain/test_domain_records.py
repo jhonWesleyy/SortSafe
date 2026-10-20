@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -89,3 +89,57 @@ def test_parse_record_refuses_hidden_original() -> None:
     entries = _entries(move_entry(SOURCE / ".zshrc", DESTINATION / "Outros" / ".zshrc"))
     with pytest.raises(OrganizerError, match="'de' é um arquivo oculto"):
         parse_record(RECORD_PATH, entries, DESTINATION)
+
+
+def test_parse_record_refuses_hidden_part_in_target() -> None:
+    # Nem categorias, nem datas, nem regras criam partes ocultas; ex.: `.sortsafe/` é forjado.
+    target = DESTINATION / ".sortsafe" / "a.txt"
+    entries = _entries(move_entry(SOURCE / "a.txt", target))
+    with pytest.raises(OrganizerError, match="'para' com parte oculta"):
+        parse_record(RECORD_PATH, entries, DESTINATION)
+
+
+def test_parse_record_refuses_hidden_created_dir() -> None:
+    entries = _entries(dir_entry(DESTINATION / "Documentos" / ".oculta"))
+    with pytest.raises(OrganizerError, match="pasta com parte oculta"):
+        parse_record(RECORD_PATH, entries, DESTINATION)
+
+
+def test_parse_record_accepts_destination_inside_hidden_folder() -> None:
+    # Só as partes abaixo do destino importam; o destino pode estar numa pasta oculta.
+    destination = Path("/data/.arquivo/destination")
+    record_path = destination / ".sortsafe" / "execucoes" / f"{RUN_ID}.jsonl"
+    started = datetime(2026, 10, 18, 14, 30, 5, tzinfo=UTC)
+    entries = [
+        header_entry(RUN_ID, started, SOURCE, destination, Mode.TYPE),
+        dir_entry(destination / "Documentos"),
+        move_entry(SOURCE / "a.txt", destination / "Documentos" / "a (1).txt"),
+    ]
+    record = parse_record(record_path, entries, destination)
+    assert record.moves == [(SOURCE / "a.txt", destination / "Documentos" / "a (1).txt")]
+
+
+def _header(**changes: object) -> dict[str, object]:
+    return {**_entries()[0], **changes}
+
+
+@pytest.mark.parametrize(
+    ("entries", "reason"),
+    [
+        ([], "registro vazio"),
+        ([_header(versao=2)], "cabeçalho ausente ou versão desconhecida"),
+        ([_header(tipo="outro")], "cabeçalho ausente ou versão desconhecida"),
+        ([_header(destino="/elsewhere")], "o registro pertence a outro destino"),
+        ([_header(id="20261018-143005-0A1B2C")], "identificador inválido"),
+        ([_header(id="20261018-143005-ffffff")], "identificador inválido"),
+        ([_header(origem="relativa")], "caminho inválido em 'origem'"),
+        ([_header(origem="/data/a/../source")], "caminho inválido em 'origem'"),
+        ([_header(origem="/data//source")], "caminho inválido em 'origem'"),
+        ([_header(), {"tipo": "movido", "de": "/data/source/a.txt"}], "caminho inválido em 'para'"),
+        ([_header(), {"tipo": "outro"}], "tipo de linha desconhecido: 'outro'"),
+    ],
+)
+def test_parse_record_refusals(entries: list[dict[str, object]], reason: str) -> None:
+    with pytest.raises(OrganizerError) as error:
+        parse_record(RECORD_PATH, entries, DESTINATION)
+    assert str(error.value) == f"Registro recusado ({RECORD_PATH}): {reason}."

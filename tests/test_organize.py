@@ -443,3 +443,11 @@ def test_destination_rules_choosing_date_mode_are_rejected(tmp_path: Path) -> No
     with pytest.raises(OrganizerError, match="o modo data não usa regras"):
         organize(OrganizerOptions(source, destination, None))
     assert (source / "a.txt").exists()
+
+
+def test_destination_under_a_file_reports_the_destination(tmp_path: Path) -> None:
+    source, _ = _source_with(tmp_path, "a.txt")
+    (tmp_path / "arquivo").write_text("x")
+    with pytest.raises(NotADirectoryError) as error:
+        organize(OrganizerOptions(source, tmp_path / "arquivo" / "dest", Mode.TYPE))
+    assert "sortsafe.toml" not in str(error.value)
