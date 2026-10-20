@@ -389,7 +389,6 @@ SortSafe/
 │   ├── log.py           # log persistente
 │   ├── rules_file.py    # leitura do arquivo de regras
 │   ├── history.py       # registro estruturado de cada execução
-│   ├── rules.py         # regras personalizadas (sortsafe.toml)
 │   └── undo.py          # lógica do desfazer
 ├── .github/workflows/
 │   └── ci.yml           # integração contínua (Linux e macOS)
