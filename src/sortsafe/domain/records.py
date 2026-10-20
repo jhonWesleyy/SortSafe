@@ -129,6 +129,10 @@ def parse_record(path: Path, entries: list[dict[str, object]], destination: Path
             original, current = _path_in(path, entry, "de"), _path_in(path, entry, "para")
             if original.parent != source:
                 raise refuse(path, f"'de' fora da origem: {original}")
+            # A organização ignora ocultos, então uma linha com `de` oculto só pode ter sido
+            # forjada (ex.: para plantar um ~/.zshrc quando a origem é a pasta pessoal).
+            if original.name.startswith("."):
+                raise refuse(path, f"'de' é um arquivo oculto: {original}")
             if destination not in current.parents:
                 raise refuse(path, f"'para' fora do destino: {current}")
             moves.append((original, current))

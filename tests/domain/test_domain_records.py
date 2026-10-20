@@ -82,3 +82,10 @@ def test_parse_record_refuses_move_outside_destination() -> None:
     entries = _entries(move_entry(SOURCE / "a.txt", Path("/other/a.txt")))
     with pytest.raises(OrganizerError, match="'para' fora do destino"):
         parse_record(RECORD_PATH, entries, DESTINATION)
+
+
+def test_parse_record_refuses_hidden_original() -> None:
+    # A organização nunca move ocultos: uma linha assim só pode ter sido forjada.
+    entries = _entries(move_entry(SOURCE / ".zshrc", DESTINATION / "Outros" / ".zshrc"))
+    with pytest.raises(OrganizerError, match="'de' é um arquivo oculto"):
+        parse_record(RECORD_PATH, entries, DESTINATION)
