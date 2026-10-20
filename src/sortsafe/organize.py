@@ -55,7 +55,7 @@ def _target_for(path: Path, destination: Path, mode: Mode, rules: Rules | None) 
     return destination.joinpath(*parts, path.name)
 
 
-@dataclass
+@dataclass(kw_only=True)
 class _Run:
     """Estado de uma execução: o que os passos por arquivo precisam e os contadores."""
 
@@ -157,6 +157,16 @@ def _log_end(run: _Run, total: int) -> None:
     )
 
 
+def _files_to_organize(source: Path, rules: Rules | None) -> tuple[list[Path], Path | None]:
+    """Arquivos da origem a organizar e, se for o caso, o arquivo de regras mantido nela."""
+    files = list_source_files(source)
+    # O arquivo de regras passado com --regras pode estar na origem; ele não é organizado.
+    kept_rules = rules.path if rules and rules.path.parent == source else None
+    if kept_rules:
+        files = [p for p in files if p.name != kept_rules.name]
+    return files, kept_rules
+
+
 def organize(
     options: OrganizerOptions, *, on_progress: Callable[[int, int], None] | None = None
 ) -> RunSummary:
@@ -165,14 +175,15 @@ def organize(
     rules, mode, ignored_rules = _resolve_rules_and_mode(options, destination)
     destination.mkdir(parents=True, exist_ok=True)
     logger = configure_log(destination)
-    files = list_source_files(source)
-    # O arquivo de regras passado com --regras pode estar na origem; ele não é organizado.
-    kept_rules = rules.path if rules and rules.path.parent == source else None
-    if kept_rules:
-        files = [p for p in files if p.name != kept_rules.name]
+    files, kept_rules = _files_to_organize(source, rules)
     total = len(files)
     run = _Run(
-        destination, mode, rules, options.dry_run, logger, RunRecorder(source, destination, mode)
+        destination=destination,
+        mode=mode,
+        rules=rules,
+        dry_run=options.dry_run,
+        logger=logger,
+        recorder=RunRecorder(source, destination, mode),
     )
     _log_start(run, source, ignored_rules, kept_rules)
     try:

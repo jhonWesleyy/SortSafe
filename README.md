@@ -384,7 +384,6 @@ flowchart TD
 | `history.RunRecorder` / `load_pending_run` | Grava o registro JSON Lines de cada execução e o lê e valida no desfazer |
 | `undo(destination, *, dry_run, on_progress)` | Ponto de entrada do desfazer; devolve um `UndoSummary` |
 | `domain/` | Núcleo puro, sem disco nem log: categorias (`EXTENSION_TYPES`), regras, planejamento do alvo e formato dos registros |
-| `EXTENSION_TYPES` | Mapa de extensão → categoria |
 | `rules_file.find_rules` / `Rules.folder_for` | Lê e valida o `sortsafe.toml` e escolhe a pasta de cada arquivo |
 
 ## Estrutura do projeto
@@ -401,6 +400,7 @@ SortSafe/
 │   ├── history.py       # registro estruturado de cada execução
 │   ├── rules_file.py    # leitura do arquivo de regras
 │   └── domain/          # núcleo puro, sem E/S
+│       ├── __init__.py
 │       ├── errors.py        # OrganizerError e NothingToUndoError
 │       ├── categories.py    # Mode, EXTENSION_TYPES e category_for
 │       ├── rules.py         # Rules e parse_rules
