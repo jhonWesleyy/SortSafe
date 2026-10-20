@@ -1,0 +1,101 @@
+"""Operações de disco com as proteções do SortSafe: nada sobrescreve, nada segue link simbólico."""
+
+import os
+import shutil
+import stat
+from pathlib import Path
+
+from sortsafe.domain.planning import candidate_paths
+
+
+def list_source_files(source: Path) -> list[Path]:
+    """Arquivos não ocultos diretamente na origem, em ordem `casefold`; subpastas não entram."""
+    return sorted(
+        (p for p in source.iterdir() if p.is_file() and not p.name.startswith(".")),
+        key=lambda p: p.name.casefold(),
+    )
+
+
+def collision_safe_path(path: Path, reserved: set[Path]) -> Path:
+    return next(
+        candidate
+        for candidate in candidate_paths(path)
+        if candidate not in reserved and not os.path.lexists(candidate)
+    )
+
+
+def make_real_dirs(destination: Path, folder: Path) -> list[Path]:
+    """Cria as subpastas do destino recusando qualquer uma que seja link simbólico.
+
+    Devolve as pastas criadas por esta chamada, da mais rasa para a mais funda.
+    """
+    created: list[Path] = []
+    current = destination
+    for part in folder.relative_to(destination).parts:
+        current = current / part
+        try:
+            current.mkdir()
+            created.append(current)
+        except FileExistsError:
+            pass
+        if current.is_symlink() or not current.is_dir():
+            raise NotADirectoryError(
+                f"Por segurança, a pasta de destino não pode ser link simbólico: {current}"
+            )
+    return created
+
+
+def check_real_dirs(destination: Path, folder: Path) -> None:
+    """Exige que toda pasta entre o destino e `folder` seja pasta real, sem criar nada."""
+    current = destination
+    for part in folder.relative_to(destination).parts:
+        current = current / part
+        if not stat.S_ISDIR(os.lstat(current).st_mode):
+            raise NotADirectoryError(
+                f"Por segurança, a pasta de destino não pode ser link simbólico: {current}"
+            )
+
+
+def _copy_exclusive(source: Path, target: Path) -> None:
+    if source.is_symlink():
+        os.symlink(os.readlink(source), target)
+        return
+    with source.open("rb") as src, target.open("xb") as dst:
+        try:
+            shutil.copyfileobj(src, dst)
+            dst.flush()
+            # Aplica permissões e datas pelo descritor, não pelo nome: se o alvo for trocado
+            # por um link simbólico, o arquivo apontado não é alterado.
+            info = os.stat(src.fileno())
+            os.chmod(dst.fileno(), stat.S_IMODE(info.st_mode))
+            os.utime(dst.fileno(), ns=(info.st_atime_ns, info.st_mtime_ns))
+        except BaseException:
+            dst.close()
+            target.unlink()
+            raise
+
+
+def move_without_overwrite(source: Path, target: Path) -> None:
+    """Move sem nunca substituir: levanta FileExistsError se o alvo já existir.
+
+    A criação do alvo é atômica (hard link ou abertura exclusiva), então um arquivo que surja
+    no destino depois da checagem de colisão também é preservado.
+    """
+    try:
+        os.link(source, target, follow_symlinks=False)
+    except FileExistsError:
+        raise
+    except OSError:
+        # Outro sistema de arquivos ou sem suporte a hard links (ex.: exFAT): copia.
+        _copy_exclusive(source, target)
+    source.unlink()
+
+
+def move_to_free_path(source: Path, target: Path) -> Path:
+    for candidate in candidate_paths(target):
+        try:
+            move_without_overwrite(source, candidate)
+        except FileExistsError:
+            continue
+        return candidate
+    raise AssertionError("unreachable")

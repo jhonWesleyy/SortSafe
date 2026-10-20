@@ -1,22 +1,17 @@
 import errno
 import os
+import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from sortsafe import core
-from sortsafe.core import (
-    Mode,
-    OrganizerError,
-    OrganizerOptions,
-    collision_safe_path,
-    make_real_dirs,
-    move_without_overwrite,
-    organize,
-    validate_paths,
-)
+from sortsafe import fs
+from sortsafe.domain.categories import Mode
+from sortsafe.domain.errors import OrganizerError
+from sortsafe.fs import collision_safe_path, make_real_dirs, move_without_overwrite
+from sortsafe.organize import OrganizerOptions, RunSummary, organize, validate_paths
 
 
 def _set_mtime(path: Path, year: int, month: int) -> None:
@@ -38,7 +33,7 @@ def test_organizes_by_mode(tmp_path: Path, mode: Mode, expected: Path) -> None:
     source.mkdir()
     file = source / "foto.png"
     _set_mtime(file, 2024, 3)
-    result = organize(OrganizerOptions(source, destination, mode), progress=False)
+    result = organize(OrganizerOptions(source, destination, mode))
     assert (destination / expected).exists()
     assert result.moved == result.total == 1
     assert (destination / "sortsafe.log").exists()
@@ -49,7 +44,7 @@ def test_dry_run_keeps_source_files(tmp_path: Path) -> None:
     source.mkdir()
     file = source / "notes.txt"
     file.write_text("hello")
-    result = organize(OrganizerOptions(source, destination, Mode.TYPE, True), progress=False)
+    result = organize(OrganizerOptions(source, destination, Mode.TYPE, True))
     assert file.exists()
     assert result.skipped == 1
     assert result.moved == 0
@@ -62,7 +57,7 @@ def test_collision_gets_safe_suffix(tmp_path: Path) -> None:
     existing.parent.mkdir(parents=True)
     existing.write_text("old")
     (source / "report.txt").write_text("new")
-    organize(OrganizerOptions(source, destination, Mode.TYPE), progress=False)
+    organize(OrganizerOptions(source, destination, Mode.TYPE))
     assert existing.read_text() == "old"
     assert (existing.parent / "report (1).txt").read_text() == "new"
 
@@ -79,7 +74,7 @@ def test_hidden_files_are_ignored(tmp_path: Path) -> None:
     source.mkdir()
     (source / ".DS_Store").write_text("x")
     (source / "notes.txt").write_text("hello")
-    result = organize(OrganizerOptions(source, destination, Mode.TYPE), progress=False)
+    result = organize(OrganizerOptions(source, destination, Mode.TYPE))
     assert result.total == result.moved == 1
     assert (source / ".DS_Store").exists()
     assert not (destination / "Outros").exists()
@@ -91,7 +86,7 @@ def test_symlink_is_moved_as_link(tmp_path: Path) -> None:
     real = tmp_path / "real.txt"
     real.write_text("data")
     (source / "link.txt").symlink_to(real)
-    organize(OrganizerOptions(source, destination, Mode.TYPE), progress=False)
+    organize(OrganizerOptions(source, destination, Mode.TYPE))
     moved = destination / "Documentos" / "link.txt"
     assert moved.is_symlink()
     assert moved.resolve() == real.resolve()
@@ -145,7 +140,7 @@ def test_dry_run_predicts_collisions_within_batch(tmp_path: Path) -> None:
     existing.write_text("old")
     (source / "report.txt").write_text("new")
     (source / "report (1).txt").write_text("other")
-    organize(OrganizerOptions(source, destination, Mode.TYPE, True), progress=False)
+    organize(OrganizerOptions(source, destination, Mode.TYPE, True))
     log = (destination / "sortsafe.log").read_text(encoding="utf-8")
     assert f"{source / 'report (1).txt'} -> {existing.parent / 'report (1).txt'}" in log
     assert f"{source / 'report.txt'} -> {existing.parent / 'report (2).txt'}" in log
@@ -160,14 +155,14 @@ def _source_with(tmp_path: Path, *names: str) -> tuple[Path, Path]:
 
 
 def _fail_on_bad(monkeypatch: pytest.MonkeyPatch) -> None:
-    original = core.move_without_overwrite
+    original = fs.move_without_overwrite
 
     def fake(source: Path, target: Path) -> None:
         if source.name == "bad.txt":
             raise PermissionError("sem permissão")
         original(source, target)
 
-    monkeypatch.setattr(core, "move_without_overwrite", fake)
+    monkeypatch.setattr(fs, "move_without_overwrite", fake)
 
 
 def test_file_failure_is_counted_without_stopping_batch(
@@ -175,7 +170,7 @@ def test_file_failure_is_counted_without_stopping_batch(
 ) -> None:
     source, destination = _source_with(tmp_path, "a.txt", "bad.txt", "c.txt")
     _fail_on_bad(monkeypatch)
-    result = organize(OrganizerOptions(source, destination, Mode.TYPE), progress=False)
+    result = organize(OrganizerOptions(source, destination, Mode.TYPE))
     assert (result.total, result.moved, result.failed) == (3, 2, 1)
     assert (source / "bad.txt").exists()
     assert "Falha ao processar" in (destination / "sortsafe.log").read_text(encoding="utf-8")
@@ -187,7 +182,7 @@ def test_file_failure_is_counted_without_stopping_batch(
 )
 def test_category_by_extension(tmp_path: Path, name: str, category: str) -> None:
     source, destination = _source_with(tmp_path, name)
-    organize(OrganizerOptions(source, destination, Mode.TYPE), progress=False)
+    organize(OrganizerOptions(source, destination, Mode.TYPE))
     assert (destination / category / name).exists()
 
 
@@ -196,21 +191,21 @@ def test_subfolders_are_left_untouched(tmp_path: Path) -> None:
     nested = source / "sub" / "inner.txt"
     nested.parent.mkdir()
     nested.write_text("x")
-    result = organize(OrganizerOptions(source, destination, Mode.TYPE), progress=False)
+    result = organize(OrganizerOptions(source, destination, Mode.TYPE))
     assert result.total == 1
     assert nested.exists()
 
 
 def test_empty_source(tmp_path: Path) -> None:
     source, destination = _source_with(tmp_path)
-    result = organize(OrganizerOptions(source, destination, Mode.HYBRID), progress=False)
-    assert result == core.RunSummary(total=0, moved=0, skipped=0, failed=0)
+    result = organize(OrganizerOptions(source, destination, Mode.HYBRID))
+    assert result == RunSummary(total=0, moved=0, skipped=0, failed=0)
     assert (destination / "sortsafe.log").exists()
 
 
 def test_dry_run_creates_no_category_folders(tmp_path: Path) -> None:
     source, destination = _source_with(tmp_path, "a.txt", "b.png")
-    organize(OrganizerOptions(source, destination, Mode.HYBRID, True), progress=False)
+    organize(OrganizerOptions(source, destination, Mode.HYBRID, True))
     assert [p.name for p in destination.iterdir()] == ["sortsafe.log"]
 
 
@@ -247,14 +242,14 @@ def test_refuses_log_that_is_a_symlink(tmp_path: Path) -> None:
     victim.write_text("original")
     (destination / "sortsafe.log").symlink_to(victim)
     with pytest.raises(OrganizerError, match="link simbólico"):
-        organize(OrganizerOptions(source, destination, Mode.TYPE), progress=False)
+        organize(OrganizerOptions(source, destination, Mode.TYPE))
     assert victim.read_text() == "original"
     assert (source / "a.txt").exists()
 
 
 def test_log_escapes_control_characters_in_names(tmp_path: Path) -> None:
     source, destination = _source_with(tmp_path, "x\nINJETADO.txt")
-    organize(OrganizerOptions(source, destination, Mode.TYPE), progress=False)
+    organize(OrganizerOptions(source, destination, Mode.TYPE))
     log = (destination / "sortsafe.log").read_text(encoding="utf-8")
     assert not any(line.startswith("INJETADO") for line in log.splitlines())
     assert "x\\nINJETADO.txt" in log
@@ -266,7 +261,7 @@ def test_refuses_category_folder_that_is_a_symlink(tmp_path: Path) -> None:
     elsewhere.mkdir()
     destination.mkdir()
     (destination / "Documentos").symlink_to(elsewhere, target_is_directory=True)
-    result = organize(OrganizerOptions(source, destination, Mode.TYPE), progress=False)
+    result = organize(OrganizerOptions(source, destination, Mode.TYPE))
     assert (result.moved, result.failed) == (0, 1)
     assert list(elsewhere.iterdir()) == []
     assert (source / "a.txt").exists()
@@ -282,14 +277,14 @@ def test_copy_fallback_does_not_change_stat_through_swapped_symlink(
     victim = tmp_path / "victim.txt"
     victim.write_text("v")
     victim.chmod(0o644)
-    original_copy = core.shutil.copyfileobj
+    original_copy = fs.shutil.copyfileobj
 
     def copy_then_swap(fsrc: Any, fdst: Any) -> None:
         original_copy(fsrc, fdst)
         dst.unlink()
         dst.symlink_to(victim)
 
-    monkeypatch.setattr(core.shutil, "copyfileobj", copy_then_swap)
+    monkeypatch.setattr(fs.shutil, "copyfileobj", copy_then_swap)
     move_without_overwrite(src, dst)
     assert victim.stat().st_mode & 0o777 == 0o644
 
@@ -313,7 +308,7 @@ def test_rules_choose_folder_in_type_and_hybrid_modes(tmp_path: Path) -> None:
     source, typed = _source_with(tmp_path, "fatura.pdf")
     typed.mkdir()
     (typed / "sortsafe.toml").write_text(INVOICE_RULES)
-    summary = organize(OrganizerOptions(source, typed, Mode.TYPE), progress=False)
+    summary = organize(OrganizerOptions(source, typed, Mode.TYPE))
     assert (typed / "Finanças" / "Faturas" / "fatura.pdf").exists()
     assert summary.rules == typed.resolve() / "sortsafe.toml"
 
@@ -321,7 +316,7 @@ def test_rules_choose_folder_in_type_and_hybrid_modes(tmp_path: Path) -> None:
     hybrid.mkdir()
     (hybrid / "sortsafe.toml").write_text(INVOICE_RULES)
     _set_mtime(source / "fatura (2).pdf", 2024, 3)
-    organize(OrganizerOptions(source, hybrid, Mode.HYBRID), progress=False)
+    organize(OrganizerOptions(source, hybrid, Mode.HYBRID))
     assert (hybrid / "Finanças" / "Faturas" / "2024" / "03" / "fatura (2).pdf").exists()
 
 
@@ -330,16 +325,16 @@ def test_mode_precedence(tmp_path: Path) -> None:
     _set_mtime(source / "a.txt", 2024, 3)
     destination.mkdir()
     (destination / "sortsafe.toml").write_text('versao = 1\nmodo = "tipo"\n')
-    organize(OrganizerOptions(source, destination, None), progress=False)
+    organize(OrganizerOptions(source, destination, None))
     assert (destination / "Documentos" / "a.txt").exists()
 
     _set_mtime(source / "b.txt", 2024, 3)
-    organize(OrganizerOptions(source, destination, Mode.HYBRID), progress=False)
+    organize(OrganizerOptions(source, destination, Mode.HYBRID))
     assert (destination / "Documentos" / "2024" / "03" / "b.txt").exists()
 
     _set_mtime(source / "c.txt", 2024, 3)
     other = tmp_path / "other"
-    organize(OrganizerOptions(source, other, None), progress=False)
+    organize(OrganizerOptions(source, other, None))
     assert (other / "Documentos" / "2024" / "03" / "c.txt").exists()
 
 
@@ -349,7 +344,7 @@ def test_explicit_rules_with_date_mode_are_rejected(tmp_path: Path) -> None:
     rules.write_text(INVOICE_RULES)
     options = OrganizerOptions(source, destination, Mode.DATE, rules_path=rules)
     with pytest.raises(OrganizerError, match="As regras não se aplicam ao modo data."):
-        organize(options, progress=False)
+        organize(options)
     assert (source / "a.txt").exists()
 
 
@@ -358,7 +353,7 @@ def test_destination_rules_are_ignored_in_date_mode(tmp_path: Path) -> None:
     _set_mtime(source / "fatura.pdf", 2024, 3)
     destination.mkdir()
     (destination / "sortsafe.toml").write_text(INVOICE_RULES)
-    summary = organize(OrganizerOptions(source, destination, Mode.DATE), progress=False)
+    summary = organize(OrganizerOptions(source, destination, Mode.DATE))
     assert (destination / "2024" / "03" / "fatura.pdf").exists()
     assert summary.rules is None
     log = (destination / "sortsafe.log").read_text(encoding="utf-8")
@@ -371,7 +366,7 @@ def test_invalid_rules_leave_destination_untouched(tmp_path: Path) -> None:
     rules.write_text("versao = 2\n")
     options = OrganizerOptions(source, destination, Mode.TYPE, True, rules_path=rules)
     with pytest.raises(OrganizerError, match="Regras inválidas"):
-        organize(options, progress=False)
+        organize(options)
     assert not destination.exists()
 
 
@@ -380,8 +375,8 @@ def test_log_records_rules(tmp_path: Path) -> None:
     rules = tmp_path / "regras.toml"
     rules.write_text(INVOICE_RULES)
     options = OrganizerOptions(source, destination, Mode.TYPE, True, rules_path=rules)
-    organize(options, progress=False)
-    organize(OrganizerOptions(source, tmp_path / "plain", Mode.TYPE, True), progress=False)
+    organize(options)
+    organize(OrganizerOptions(source, tmp_path / "plain", Mode.TYPE, True))
     assert f"regras={rules.resolve()}" in (destination / "sortsafe.log").read_text("utf-8")
     assert "regras=nenhuma" in (tmp_path / "plain" / "sortsafe.log").read_text("utf-8")
 
@@ -391,7 +386,39 @@ def test_rules_file_inside_source_is_not_moved(tmp_path: Path) -> None:
     rules = source / "sortsafe.toml"
     rules.write_text(INVOICE_RULES)
     options = OrganizerOptions(source, destination, Mode.TYPE, rules_path=rules)
-    summary = organize(options, progress=False)
+    summary = organize(options)
     assert rules.exists()
     assert (summary.total, summary.moved) == (1, 1)
     assert (destination / "Finanças" / "Faturas" / "fatura.pdf").exists()
+
+
+def test_log_lines_unchanged(tmp_path: Path) -> None:
+    source, destination = tmp_path / "source", tmp_path / "destination"
+    source.mkdir()
+    (source / "a.txt").write_text("a")
+    (source / "b.png").write_text("b")
+    organize(OrganizerOptions(source, destination, Mode.TYPE))
+    src, dst = source.resolve(), destination.resolve()
+    lines = [
+        re.sub(r"^\S+ \S+ ", "", line)
+        for line in (destination / "sortsafe.log").read_text(encoding="utf-8").splitlines()
+    ]
+    assert lines == [
+        f"INFO Início: origem={src} destino={dst} modo=tipo dry_run=False regras=nenhuma",
+        f"INFO Movido {src}/a.txt -> {dst}/Documentos/a.txt",
+        f"INFO Movido {src}/b.png -> {dst}/Imagens/b.png",
+        "INFO Fim: total=2 movidos=2 simulados=0 falhas=0",
+    ]
+
+
+def test_organize_reports_progress(tmp_path: Path) -> None:
+    source, destination = tmp_path / "source", tmp_path / "destination"
+    source.mkdir()
+    (source / "a.txt").write_text("a")
+    (source / "b.txt").write_text("b")
+    calls: list[tuple[int, int]] = []
+    organize(
+        OrganizerOptions(source, destination, Mode.TYPE),
+        on_progress=lambda current, total: calls.append((current, total)),
+    )
+    assert calls == [(1, 2), (2, 2)]

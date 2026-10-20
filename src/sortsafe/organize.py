@@ -1,19 +1,17 @@
-"""Lógica de organização, independente da interface de linha de comando."""
+"""Caso de uso: organiza os arquivos de uma pasta."""
 
-import io
-import logging
-import os
-import shutil
-import stat
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from sortsafe.domain.categories import EXTENSION_TYPES, Mode
+from sortsafe.domain.categories import Mode
 from sortsafe.domain.errors import OrganizerError
-from sortsafe.domain.planning import candidate_paths, target_parts
+from sortsafe.domain.planning import target_parts
 from sortsafe.domain.rules import Rules
-
-__all__ = ["EXTENSION_TYPES", "Mode", "OrganizerError"]
+from sortsafe.fs import collision_safe_path, list_source_files, make_real_dirs, move_to_free_path
+from sortsafe.history import RunRecorder
+from sortsafe.log import close_log, configure_log, printable
+from sortsafe.rules_file import find_rules
 
 
 @dataclass(frozen=True)
@@ -56,125 +54,10 @@ def _target_for(path: Path, destination: Path, mode: Mode, rules: Rules | None) 
     return destination.joinpath(*parts, path.name)
 
 
-def collision_safe_path(path: Path, reserved: set[Path]) -> Path:
-    return next(
-        candidate
-        for candidate in candidate_paths(path)
-        if candidate not in reserved and not os.path.lexists(candidate)
-    )
-
-
-def make_real_dirs(destination: Path, folder: Path) -> list[Path]:
-    """Cria as subpastas do destino recusando qualquer uma que seja link simbólico.
-
-    Devolve as pastas criadas por esta chamada, da mais rasa para a mais funda.
-    """
-    created: list[Path] = []
-    current = destination
-    for part in folder.relative_to(destination).parts:
-        current = current / part
-        try:
-            current.mkdir()
-            created.append(current)
-        except FileExistsError:
-            pass
-        if current.is_symlink() or not current.is_dir():
-            raise NotADirectoryError(
-                f"Por segurança, a pasta de destino não pode ser link simbólico: {current}"
-            )
-    return created
-
-
-def _copy_exclusive(source: Path, target: Path) -> None:
-    if source.is_symlink():
-        os.symlink(os.readlink(source), target)
-        return
-    with source.open("rb") as src, target.open("xb") as dst:
-        try:
-            shutil.copyfileobj(src, dst)
-            dst.flush()
-            # Aplica permissões e datas pelo descritor, não pelo nome: se o alvo for trocado
-            # por um link simbólico, o arquivo apontado não é alterado.
-            info = os.stat(src.fileno())
-            os.chmod(dst.fileno(), stat.S_IMODE(info.st_mode))
-            os.utime(dst.fileno(), ns=(info.st_atime_ns, info.st_mtime_ns))
-        except BaseException:
-            dst.close()
-            target.unlink()
-            raise
-
-
-def move_without_overwrite(source: Path, target: Path) -> None:
-    """Move sem nunca substituir: levanta FileExistsError se o alvo já existir.
-
-    A criação do alvo é atômica (hard link ou abertura exclusiva), então um arquivo que surja
-    no destino depois da checagem de colisão também é preservado.
-    """
-    try:
-        os.link(source, target, follow_symlinks=False)
-    except FileExistsError:
-        raise
-    except OSError:
-        # Outro sistema de arquivos ou sem suporte a hard links (ex.: exFAT): copia.
-        _copy_exclusive(source, target)
-    source.unlink()
-
-
-def move_to_free_path(source: Path, target: Path) -> Path:
-    for candidate in candidate_paths(target):
-        try:
-            move_without_overwrite(source, candidate)
-        except FileExistsError:
-            continue
-        return candidate
-    raise AssertionError("unreachable")
-
-
-class _NoFollowFileHandler(logging.FileHandler):
-    """FileHandler que recusa abrir o log através de um link simbólico."""
-
-    def _open(self) -> io.TextIOWrapper:
-        flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW
-        return open(os.open(self.baseFilename, flags, 0o644), "a", encoding=self.encoding)
-
-
-def configure_log(destination: Path) -> logging.Logger:
-    log_path = destination / "sortsafe.log"
-    logger = logging.getLogger(f"sortsafe.{destination}")
-    logger.setLevel(logging.INFO)
-    logger.propagate = False
-    close_log(logger)
-    try:
-        handler = _NoFollowFileHandler(log_path, encoding="utf-8")
-    except OSError as exc:
-        if log_path.is_symlink():
-            raise OrganizerError(
-                f"Por segurança, o log não pode ser link simbólico: {log_path}"
-            ) from exc
-        raise
-    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
-    logger.addHandler(handler)
-    return logger
-
-
-def close_log(logger: logging.Logger) -> None:
-    """Fecha e remove os handlers, para não duplicá-los entre chamadas no mesmo processo."""
-    for handler in logger.handlers[:]:
-        handler.close()
-        logger.removeHandler(handler)
-
-
-def printable(path: Path) -> str:
-    """Escapa caracteres de controle (ex.: quebra de linha) para não forjar linhas no log."""
-    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in str(path))
-
-
-def organize(options: OrganizerOptions, *, progress: bool = True) -> RunSummary:
+def organize(
+    options: OrganizerOptions, *, on_progress: Callable[[int, int], None] | None = None
+) -> RunSummary:
     """Organiza arquivos diretamente dentro da origem; subpastas e ocultos não são percorridos."""
-    # Import local: history importa de core.
-    from sortsafe.history import RunRecorder
-    from sortsafe.rules import find_rules
-
     source, destination = validate_paths(options.source, options.destination)
     # Regras inválidas recusam a execução antes de criar ou mover qualquer coisa.
     rules = find_rules(destination, options.rules_path)
@@ -186,10 +69,7 @@ def organize(options: OrganizerOptions, *, progress: bool = True) -> RunSummary:
         ignored_rules, rules = rules.path, None
     destination.mkdir(parents=True, exist_ok=True)
     logger = configure_log(destination)
-    files = sorted(
-        (p for p in source.iterdir() if p.is_file() and not p.name.startswith(".")),
-        key=lambda p: p.name.casefold(),
-    )
+    files = list_source_files(source)
     # O arquivo de regras passado com --regras pode estar na origem; ele não é organizado.
     kept_rules = rules.path if rules and rules.path.parent == source else None
     if kept_rules:
@@ -244,8 +124,8 @@ def organize(options: OrganizerOptions, *, progress: bool = True) -> RunSummary:
             except OSError as exc:
                 logger.exception("Falha ao processar %s: %s", printable(item), exc)
                 failed += 1
-            if progress:
-                show_progress(index, total)
+            if on_progress:
+                on_progress(index, total)
     finally:
         logger.info(
             "Fim: total=%d movidos=%d simulados=%d falhas=%d",
@@ -263,11 +143,3 @@ def organize(options: OrganizerOptions, *, progress: bool = True) -> RunSummary:
         failed=failed,
         rules=rules.path if rules else None,
     )
-
-
-def show_progress(current: int, total: int, width: int = 30) -> None:
-    fraction = current / total if total else 1.0
-    filled = int(width * fraction)
-    print(f"\r[{('#' * filled) + ('-' * (width - filled))}] {current}/{total}", end="", flush=True)
-    if current == total:
-        print()

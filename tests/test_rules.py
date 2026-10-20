@@ -3,8 +3,9 @@ from pathlib import Path
 
 import pytest
 
-from sortsafe.core import Mode, OrganizerError
-from sortsafe.rules import MAX_RULES_SIZE, find_rules, load_rules
+from sortsafe.domain.categories import Mode
+from sortsafe.domain.errors import OrganizerError
+from sortsafe.rules_file import MAX_RULES_SIZE, find_rules, load_rules
 
 RULES_PATH = Path("/x/sortsafe.toml")
 PREFIX = "Regras inválidas em /x/sortsafe.toml: "

@@ -1,20 +1,14 @@
 """Desfaz a execução mais recente ainda não desfeita de um destino."""
 
 import os
-import stat
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from sortsafe.core import (
-    close_log,
-    collision_safe_path,
-    configure_log,
-    move_to_free_path,
-    printable,
-    show_progress,
-)
 from sortsafe.domain.errors import NothingToUndoError, OrganizerError
+from sortsafe.fs import check_real_dirs, collision_safe_path, move_to_free_path
 from sortsafe.history import load_pending_run, mark_undone
+from sortsafe.log import close_log, configure_log, printable
 
 
 @dataclass(frozen=True)
@@ -29,18 +23,12 @@ class UndoSummary:
     mark_error: str | None = None
 
 
-def _check_real_dirs(destination: Path, folder: Path) -> None:
-    """Exige que toda pasta entre o destino e `folder` seja pasta real, sem criar nada."""
-    current = destination
-    for part in folder.relative_to(destination).parts:
-        current = current / part
-        if not stat.S_ISDIR(os.lstat(current).st_mode):
-            raise NotADirectoryError(
-                f"Por segurança, a pasta de destino não pode ser link simbólico: {current}"
-            )
-
-
-def undo(destination: Path, *, dry_run: bool = False, progress: bool = True) -> UndoSummary:
+def undo(
+    destination: Path,
+    *,
+    dry_run: bool = False,
+    on_progress: Callable[[int, int], None] | None = None,
+) -> UndoSummary:
     """Devolve à origem os arquivos da execução mais recente ainda não desfeita."""
     destination = destination.expanduser().resolve()
     if not destination.is_dir():
@@ -69,7 +57,7 @@ def undo(destination: Path, *, dry_run: bool = False, progress: bool = True) -> 
                     logger.warning("Não encontrado %s", printable(current))
                     not_found.append(current)
                 else:
-                    _check_real_dirs(destination, current.parent)
+                    check_real_dirs(destination, current.parent)
                     if dry_run:
                         target = collision_safe_path(original, reserved)
                         reserved.add(target)
@@ -84,14 +72,14 @@ def undo(destination: Path, *, dry_run: bool = False, progress: bool = True) -> 
             except OSError as exc:
                 logger.exception("Falha ao devolver %s: %s", printable(current), exc)
                 failed.append(current)
-            if progress:
-                show_progress(index, total)
+            if on_progress:
+                on_progress(index, total)
         if not dry_run:
             # Da mais funda para a mais rasa; rmdir só remove pastas vazias.
             for folder in sorted(record.created_dirs, key=lambda p: len(p.parts), reverse=True):
                 try:
                     # Sem seguir uma pasta trocada por link depois da organização.
-                    _check_real_dirs(destination, folder)
+                    check_real_dirs(destination, folder)
                     os.rmdir(folder)
                 except OSError:
                     pass

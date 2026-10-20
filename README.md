@@ -344,12 +344,12 @@ Mensagens de erro são escritas em `stderr`, e a barra de progresso só aparece 
 
 ## Como funciona
 
-O código é dividido em duas camadas: **`cli.py`** cuida apenas da interface (argumentos, perguntas, mensagens e código de saída), e **`core.py`** contém toda a lógica, sem depender da CLI — o que permite testá-la diretamente.
+O código é dividido em duas camadas: **`cli.py`** cuida apenas da interface (argumentos, perguntas, mensagens e código de saída), e **`organize.py`**, **`fs.py`**, **`undo.py`** e módulos vizinhos contêm toda a lógica, sem depender da CLI — o que permite testá-la diretamente.
 
 ```mermaid
 flowchart TD
     A([sortsafe]) --> B[cli.py<br/>lê argumentos ou pergunta caminhos]
-    B --> C[core.organize]
+    B --> C[organize.organize]
     C --> D{validate_paths}
     D -- inválido --> E([erro · código 2])
     D -- ok --> F[cria destino e abre o log]
@@ -367,13 +367,13 @@ flowchart TD
 
 | Peça | Responsabilidade |
 |---|---|
-| `organize(options, *, progress)` | Ponto de entrada da lógica; devolve um `RunSummary` com `total`, `moved`, `skipped` (simulados) e `failed` |
+| `organize(options, *, on_progress)` | Ponto de entrada da lógica; devolve um `RunSummary` com `total`, `moved`, `skipped` (simulados) e `failed` |
 | `validate_paths` | Normaliza os caminhos e rejeita combinações perigosas |
 | `_target_for` | Calcula o caminho de destino conforme o modo e a data de modificação |
 | `move_without_overwrite` | Move de forma atômica, recusando substituir arquivos |
 | `collision_safe_path` | No dry-run, prevê o nome livre — considerando também os arquivos já simulados no mesmo lote |
 | `history.RunRecorder` / `load_pending_run` | Grava o registro JSON Lines de cada execução e o lê e valida no desfazer |
-| `undo(destination, *, dry_run, progress)` | Ponto de entrada do desfazer; devolve um `UndoSummary` |
+| `undo(destination, *, dry_run, on_progress)` | Ponto de entrada do desfazer; devolve um `UndoSummary` |
 | `EXTENSION_TYPES` | Mapa de extensão → categoria |
 | `rules.find_rules` / `Rules.folder_for` | Lê e valida o `sortsafe.toml` e escolhe a pasta de cada arquivo |
 
@@ -384,7 +384,10 @@ SortSafe/
 ├── src/sortsafe/
 │   ├── __init__.py      # versão do pacote
 │   ├── cli.py           # interface de linha de comando
-│   ├── core.py          # lógica de organização (independente da CLI)
+│   ├── organize.py      # caso de uso de organização (independente da CLI)
+│   ├── fs.py            # operações de disco protegidas
+│   ├── log.py           # log persistente
+│   ├── rules_file.py    # leitura do arquivo de regras
 │   ├── history.py       # registro estruturado de cada execução
 │   ├── rules.py         # regras personalizadas (sortsafe.toml)
 │   └── undo.py          # lógica do desfazer
@@ -392,7 +395,7 @@ SortSafe/
 │   └── ci.yml           # integração contínua (Linux e macOS)
 ├── tests/
 │   ├── test_cli.py      # códigos de saída, mensagens, prompts
-│   ├── test_core.py     # modos, colisões, segurança, validações
+│   ├── test_organize.py     # modos, colisões, segurança, validações
 │   ├── test_history.py  # gravação e validação do registro
 │   ├── test_rules.py    # validação e leitura das regras
 │   └── test_undo.py     # desfazer
@@ -422,14 +425,14 @@ O mesmo conjunto (lint, formatação, tipos e testes) roda automaticamente no [G
 Para rodar um teste específico:
 
 ```bash
-uv run pytest tests/test_core.py::test_collision_gets_safe_suffix
+uv run pytest tests/test_organize.py::test_collision_gets_safe_suffix
 uv run pytest -k dry_run
 ```
 
 ### Convenções
 
 - **Idioma:** textos para o usuário, mensagens de log, opções da CLI e docstrings em português; identificadores no código em inglês.
-- **Testes:** todo comportamento novo vem acompanhado de testes em `tests/`. Os testes chamam `organize(..., progress=False)` diretamente e usam pastas temporárias do pytest (`tmp_path`) — nenhum arquivo real é tocado.
+- **Testes:** todo comportamento novo vem acompanhado de testes em `tests/`. Os testes chamam `organize(...)` diretamente e usam pastas temporárias do pytest (`tmp_path`) — nenhum arquivo real é tocado.
 - **Antes de cada commit:** `pytest`, `ruff check`, `ruff format` e `pyright` devem passar sem erros.
 - **Segurança em primeiro lugar:** mudanças não podem enfraquecer as [garantias de segurança](#garantias-de-segurança). Em particular, não substitua `move_without_overwrite` por `shutil.move` ou `os.rename`.
 

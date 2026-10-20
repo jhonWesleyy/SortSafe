@@ -5,8 +5,19 @@ import sys
 from pathlib import Path
 
 from sortsafe import __version__
-from sortsafe.core import Mode, OrganizerError, OrganizerOptions, organize, printable
+from sortsafe.domain.categories import Mode
+from sortsafe.domain.errors import OrganizerError
+from sortsafe.log import printable
+from sortsafe.organize import OrganizerOptions, organize
 from sortsafe.undo import undo
+
+
+def show_progress(current: int, total: int, width: int = 30) -> None:
+    fraction = current / total if total else 1.0
+    filled = int(width * fraction)
+    print(f"\r[{('#' * filled) + ('-' * (width - filled))}] {current}/{total}", end="", flush=True)
+    if current == total:
+        print()
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -63,7 +74,11 @@ def _main_undo(argv: list[str]) -> int:
     args = _undo_parser().parse_args(argv)
     try:
         destination = args.destino or _ask_path("Pasta de destino")
-        summary = undo(destination, dry_run=args.dry_run, progress=sys.stdout.isatty())
+        summary = undo(
+            destination,
+            dry_run=args.dry_run,
+            on_progress=show_progress if sys.stdout.isatty() else None,
+        )
     except EOFError, KeyboardInterrupt:
         print("\nOperação cancelada.", file=sys.stderr)
         return 130
@@ -111,7 +126,7 @@ def main() -> int:
                 args.dry_run,
                 rules_path=args.regras,
             ),
-            progress=sys.stdout.isatty(),
+            on_progress=show_progress if sys.stdout.isatty() else None,
         )
     except EOFError, KeyboardInterrupt:
         print("\nOperação cancelada.", file=sys.stderr)
