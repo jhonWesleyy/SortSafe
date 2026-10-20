@@ -356,15 +356,17 @@ Essas dependências são verificadas por `tests/test_architecture.py`, que tamb�
 ```mermaid
 flowchart TD
     A([sortsafe]) --> B[cli.py<br/>lê argumentos ou pergunta caminhos]
-    B --> C[organize.organize]
+    B --> C[organize.py<br/>organize]
     C --> D{validate_paths}
     D -- inválido --> E([erro · código 2])
-    D -- ok --> F[cria destino e abre o log]
-    F --> G[lista arquivos do 1º nível<br/>ignorando ocultos e subpastas]
-    G --> H[para cada arquivo:<br/>calcula o alvo pelo modo]
+    D -- ok --> R[rules_file.find_rules<br/>valida regras com domain.rules<br/>antes de criar qualquer coisa]
+    R -- inválidas --> E
+    R -- ok --> F[cria destino e abre o log<br/>log.py]
+    F --> G[fs.list_source_files<br/>1º nível, sem ocultos nem subpastas]
+    G --> H[para cada arquivo:<br/>domain.planning calcula o alvo<br/>pelo modo, categorias e regras]
     H --> I{--dry-run?}
-    I -- sim --> J[prevê nome livre<br/>e registra SIMULAÇÃO]
-    I -- não --> K[move_without_overwrite<br/>com sufixo n se ocupado]
+    I -- sim --> J[fs.collision_safe_path<br/>prevê nome livre e registra SIMULAÇÃO]
+    I -- não --> K[history.RunRecorder abre o registro<br/>fs.make_real_dirs e fs.move_to_free_path<br/>com sufixo n se ocupado]
     K -- falha --> L[registra erro e conta falha]
     J --> M[RunSummary]
     K --> M
