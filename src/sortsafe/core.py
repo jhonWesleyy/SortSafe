@@ -1,7 +1,5 @@
 """Lógica de organização, independente da interface de linha de comando."""
 
-from __future__ import annotations
-
 import io
 import logging
 import os

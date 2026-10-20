@@ -12,7 +12,7 @@ Antes chamado **organizador-arquivos** (renomeado em 2026-10-17). Nomes antigos 
 
 ## Comandos
 
-Python 3.11+, `uv` para ambiente e dependências, Ruff (lint, `line-length = 100`), Pyright em modo estrito (cobre `src` e `tests`) e pytest.
+Python 3.14+, `uv` para ambiente e dependências, Ruff (lint, `line-length = 100`), Pyright em modo estrito (cobre `src` e `tests`) e pytest.
 
 ```bash
 uv sync --all-groups
@@ -25,7 +25,7 @@ uv run pyright
 uv run sortsafe --help
 ```
 
-O CI (`.github/workflows/ci.yml`) roda esses mesmos comandos a cada push na `main` e em PRs, em Ubuntu (Python 3.11 e 3.14) e macOS (3.14); `uv sync --locked` falha se o `uv.lock` estiver desatualizado.
+O CI (`.github/workflows/ci.yml`) roda esses mesmos comandos a cada push na `main` e em PRs, em Ubuntu (Python 3.14, mais o 3.15 em pré-lançamento com `continue-on-error`) e macOS (3.14); `uv sync --locked` falha se o `uv.lock` estiver desatualizado.
 
 O pytest já usa `pythonpath = ["src"]`, então os testes importam `sortsafe` sem instalação.
 
@@ -47,6 +47,6 @@ O pytest já usa `pythonpath = ["src"]`, então os testes importam `sortsafe` se
 
 ## Regras
 
-- Mantenha type hints compatíveis com Python 3.11+ e passe no Pyright estrito.
+- Mantenha type hints compatíveis com Python 3.14+ e passe no Pyright estrito.
 - Cubra comportamento novo com testes em `tests/`. Execute pytest, Ruff e Pyright antes de concluir.
 - Trate operações de arquivos com cuidado: não sobrescreva nem remova dados sem pedido explícito. Preserve as garantias atuais (sem recursão em subpastas, ocultos ignorados, sem sobrescrever em colisões nem em corrida, destino fora da origem, sem seguir links simbólicos no destino, desfazer nunca sobrescreve e só aceita registros válidos e privados, regras só escolhem subpastas do destino).

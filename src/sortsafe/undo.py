@@ -1,7 +1,5 @@
 """Desfaz a execução mais recente ainda não desfeita de um destino."""
 
-from __future__ import annotations
-
 import os
 import stat
 from dataclasses import dataclass

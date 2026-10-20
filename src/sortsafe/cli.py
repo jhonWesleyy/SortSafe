@@ -1,7 +1,5 @@
 """Interface CLI do SortSafe."""
 
-from __future__ import annotations
-
 import argparse
 import sys
 from pathlib import Path
@@ -66,7 +64,7 @@ def _main_undo(argv: list[str]) -> int:
     try:
         destination = args.destino or _ask_path("Pasta de destino")
         summary = undo(destination, dry_run=args.dry_run, progress=sys.stdout.isatty())
-    except (EOFError, KeyboardInterrupt):
+    except EOFError, KeyboardInterrupt:
         print("\nOperação cancelada.", file=sys.stderr)
         return 130
     except (OrganizerError, OSError) as exc:
@@ -115,7 +113,7 @@ def main() -> int:
             ),
             progress=sys.stdout.isatty(),
         )
-    except (EOFError, KeyboardInterrupt):
+    except EOFError, KeyboardInterrupt:
         print("\nOperação cancelada.", file=sys.stderr)
         return 130
     except (OrganizerError, OSError) as exc:

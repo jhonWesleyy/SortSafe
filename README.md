@@ -5,7 +5,7 @@
 **Organizador de arquivos em linha de comando: uma CLI em Python que transforma pastas bagunçadas — como `Downloads` — em uma estrutura organizada por tipo e data, sem nunca sobrescrever ou perder um arquivo.**
 
 [![CI](https://github.com/jhonWesleyy/SortSafe/actions/workflows/ci.yml/badge.svg)](https://github.com/jhonWesleyy/SortSafe/actions/workflows/ci.yml)
-[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Python 3.14+](https://img.shields.io/badge/python-3.14%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Licença MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-green)](LICENSE)
 [![uv](https://img.shields.io/badge/gerenciado%20com-uv-DE5FE9)](https://docs.astral.sh/uv/)
 [![Ruff](https://img.shields.io/badge/lint-ruff-D7FF64?logo=ruff&logoColor=black)](https://docs.astral.sh/ruff/)
@@ -110,7 +110,7 @@ Log: /caminho/para/Organizados/sortsafe.log
 
 ### Requisitos
 
-- [Python 3.11](https://www.python.org/downloads/) ou superior
+- [Python 3.14](https://www.python.org/downloads/) ou superior
 - [uv](https://docs.astral.sh/uv/getting-started/installation/)
 
 ### Como comando global (recomendado para uso)
@@ -417,7 +417,7 @@ uv run ruff format .     # formatação
 uv run pyright           # checagem de tipos
 ```
 
-O mesmo conjunto (lint, formatação, tipos e testes) roda automaticamente no [GitHub Actions](.github/workflows/ci.yml) a cada push na `main` e em pull requests, no Linux (Python 3.11 e 3.14) e no macOS (Python 3.14).
+O mesmo conjunto (lint, formatação, tipos e testes) roda automaticamente no [GitHub Actions](.github/workflows/ci.yml) a cada push na `main` e em pull requests, no Linux (Python 3.14, mais o 3.15 em pré-lançamento, que só emite aviso) e no macOS (Python 3.14).
 
 Para rodar um teste específico:
 

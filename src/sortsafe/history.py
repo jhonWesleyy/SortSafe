@@ -1,7 +1,5 @@
 """Registro estruturado de cada execução, usado pelo desfazer."""
 
-from __future__ import annotations
-
 import errno
 import json
 import os

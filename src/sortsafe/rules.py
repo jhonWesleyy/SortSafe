@@ -1,7 +1,5 @@
 """Regras personalizadas (`sortsafe.toml`): escolhem a pasta de cada arquivo no destino."""
 
-from __future__ import annotations
-
 import errno
 import fnmatch
 import os
