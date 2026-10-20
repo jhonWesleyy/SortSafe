@@ -344,7 +344,14 @@ Mensagens de erro são escritas em `stderr`, e a barra de progresso só aparece 
 
 ## Como funciona
 
-O código é dividido em duas camadas: **`cli.py`** cuida apenas da interface (argumentos, perguntas, mensagens e código de saída), e **`organize.py`**, **`fs.py`**, **`undo.py`** e módulos vizinhos contêm toda a lógica, sem depender da CLI — o que permite testá-la diretamente.
+O código é dividido em camadas, e cada uma só enxerga as de dentro:
+
+- **`domain/`** é o núcleo puro (categorias, regras, planejamento do alvo, formato e validação dos registros), sem acesso a disco nem log.
+- **`fs.py`, `log.py`, `history.py` e `rules_file.py`** são a casca de E/S: operações de disco protegidas, log, registro das execuções e leitura do arquivo de regras.
+- **`organize.py` e `undo.py`** são os casos de uso, que juntam o núcleo e a casca sem depender da CLI — o que permite testá-los diretamente.
+- **`cli.py`** cuida apenas da interface: argumentos, perguntas, mensagens e código de saída.
+
+Essas dependências são verificadas por `tests/test_architecture.py`, que também limita cada função a 40 linhas.
 
 ```mermaid
 flowchart TD
@@ -374,8 +381,9 @@ flowchart TD
 | `collision_safe_path` | No dry-run, prevê o nome livre — considerando também os arquivos já simulados no mesmo lote |
 | `history.RunRecorder` / `load_pending_run` | Grava o registro JSON Lines de cada execução e o lê e valida no desfazer |
 | `undo(destination, *, dry_run, on_progress)` | Ponto de entrada do desfazer; devolve um `UndoSummary` |
+| `domain/` | Núcleo puro, sem disco nem log: categorias (`EXTENSION_TYPES`), regras, planejamento do alvo e formato dos registros |
 | `EXTENSION_TYPES` | Mapa de extensão → categoria |
-| `rules.find_rules` / `Rules.folder_for` | Lê e valida o `sortsafe.toml` e escolhe a pasta de cada arquivo |
+| `rules_file.find_rules` / `Rules.folder_for` | Lê e valida o `sortsafe.toml` e escolhe a pasta de cada arquivo |
 
 ## Estrutura do projeto
 
@@ -385,19 +393,27 @@ SortSafe/
 │   ├── __init__.py      # versão do pacote
 │   ├── cli.py           # interface de linha de comando
 │   ├── organize.py      # caso de uso de organização (independente da CLI)
+│   ├── undo.py          # caso de uso do desfazer
 │   ├── fs.py            # operações de disco protegidas
 │   ├── log.py           # log persistente
-│   ├── rules_file.py    # leitura do arquivo de regras
 │   ├── history.py       # registro estruturado de cada execução
-│   └── undo.py          # lógica do desfazer
+│   ├── rules_file.py    # leitura do arquivo de regras
+│   └── domain/          # núcleo puro, sem E/S
+│       ├── errors.py        # OrganizerError e NothingToUndoError
+│       ├── categories.py    # Mode, EXTENSION_TYPES e category_for
+│       ├── rules.py         # Rules e parse_rules
+│       ├── planning.py      # alvo de cada arquivo e nomes candidatos
+│       └── records.py       # formato e validação dos registros
 ├── .github/workflows/
 │   └── ci.yml           # integração contínua (Linux e macOS)
 ├── tests/
-│   ├── test_cli.py      # códigos de saída, mensagens, prompts
+│   ├── domain/              # testes do núcleo puro
+│   ├── test_architecture.py # camadas e tamanho das funções
+│   ├── test_cli.py          # códigos de saída, mensagens, prompts
 │   ├── test_organize.py     # modos, colisões, segurança, validações
-│   ├── test_history.py  # gravação e validação do registro
-│   ├── test_rules.py    # validação e leitura das regras
-│   └── test_undo.py     # desfazer
+│   ├── test_history.py      # gravação e validação do registro
+│   ├── test_rules.py        # validação e leitura das regras
+│   └── test_undo.py         # desfazer
 ├── docs/exemplos/       # regras prontas: PARA e Johnny.Decimal
 ├── pyproject.toml       # metadados, dependências e configuração das ferramentas
 ├── uv.lock              # versões travadas das dependências de desenvolvimento

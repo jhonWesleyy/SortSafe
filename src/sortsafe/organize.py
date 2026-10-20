@@ -1,7 +1,8 @@
 """Caso de uso: organiza os arquivos de uma pasta."""
 
+import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from sortsafe.domain.categories import Mode
@@ -54,11 +55,27 @@ def _target_for(path: Path, destination: Path, mode: Mode, rules: Rules | None) 
     return destination.joinpath(*parts, path.name)
 
 
-def organize(
-    options: OrganizerOptions, *, on_progress: Callable[[int, int], None] | None = None
-) -> RunSummary:
-    """Organiza arquivos diretamente dentro da origem; subpastas e ocultos não são percorridos."""
-    source, destination = validate_paths(options.source, options.destination)
+@dataclass
+class _Run:
+    """Estado de uma execução: o que os passos por arquivo precisam e os contadores."""
+
+    destination: Path
+    mode: Mode
+    rules: Rules | None
+    dry_run: bool
+    logger: logging.Logger
+    recorder: RunRecorder
+    moved: int = 0
+    skipped: int = 0
+    failed: int = 0
+    # Alvos já previstos no dry-run, já que nada é movido e exists() não os enxerga.
+    simulated: set[Path] = field(default_factory=set[Path])
+
+
+def _resolve_rules_and_mode(
+    options: OrganizerOptions, destination: Path
+) -> tuple[Rules | None, Mode, Path | None]:
+    """Carrega as regras e decide o modo; devolve também as regras ignoradas no modo data."""
     # Regras inválidas recusam a execução antes de criar ou mover qualquer coisa.
     rules = find_rules(destination, options.rules_path)
     mode = options.mode or (rules.mode if rules else None) or Mode.HYBRID
@@ -67,6 +84,85 @@ def organize(
         if options.rules_path is not None:
             raise OrganizerError("As regras não se aplicam ao modo data.")
         ignored_rules, rules = rules.path, None
+    return rules, mode, ignored_rules
+
+
+def _simulate_file(run: _Run, item: Path, target: Path) -> None:
+    target = collision_safe_path(target, run.simulated)
+    run.simulated.add(target)
+    run.logger.info("SIMULAÇÃO %s -> %s", printable(item), printable(target))
+    run.skipped += 1
+
+
+def _move_file(run: _Run, item: Path, target: Path) -> None:
+    # Abre o registro antes de mover, para um problema nele não deixar um
+    # arquivo movido sem registro.
+    run.recorder.open()
+    for folder in make_real_dirs(run.destination, target.parent):
+        run.recorder.record_dir(folder)
+    target = move_to_free_path(item, target)
+    run.logger.info("Movido %s -> %s", printable(item), printable(target))
+    run.moved += 1
+    try:
+        run.recorder.record_move(item, target)
+    except OSError as exc:
+        run.logger.error("Falha ao registrar %s no histórico: %s", printable(item), exc)
+
+
+def _process_file(run: _Run, item: Path) -> None:
+    """Move (ou simula) um arquivo; falhas de `OSError` são contadas sem parar o lote."""
+    try:
+        target = _target_for(item, run.destination, run.mode, run.rules)
+        if run.dry_run:
+            _simulate_file(run, item, target)
+        else:
+            _move_file(run, item, target)
+    except OSError as exc:
+        run.logger.exception("Falha ao processar %s: %s", printable(item), exc)
+        run.failed += 1
+
+
+def _open_history(run: _Run) -> None:
+    # Sem histórico não há desfazer: recusa a execução antes de mover qualquer arquivo.
+    try:
+        run.recorder.open()
+    except OSError as exc:
+        raise OrganizerError(f"Não foi possível gravar o histórico do desfazer: {exc}") from exc
+
+
+def _log_start(
+    run: _Run, source: Path, ignored_rules: Path | None, kept_rules: Path | None
+) -> None:
+    run.logger.info(
+        "Início: origem=%s destino=%s modo=%s dry_run=%s regras=%s",
+        source,
+        run.destination,
+        run.mode,
+        run.dry_run,
+        run.rules.path if run.rules else "nenhuma",
+    )
+    if ignored_rules:
+        run.logger.info("Regras de %s ignoradas no modo data.", ignored_rules)
+    if kept_rules:
+        run.logger.info("Arquivo de regras %s mantido na origem.", printable(kept_rules))
+
+
+def _log_end(run: _Run, total: int) -> None:
+    run.logger.info(
+        "Fim: total=%d movidos=%d simulados=%d falhas=%d",
+        total,
+        run.moved,
+        run.skipped,
+        run.failed,
+    )
+
+
+def organize(
+    options: OrganizerOptions, *, on_progress: Callable[[int, int], None] | None = None
+) -> RunSummary:
+    """Organiza arquivos diretamente dentro da origem; subpastas e ocultos não são percorridos."""
+    source, destination = validate_paths(options.source, options.destination)
+    rules, mode, ignored_rules = _resolve_rules_and_mode(options, destination)
     destination.mkdir(parents=True, exist_ok=True)
     logger = configure_log(destination)
     files = list_source_files(source)
@@ -75,71 +171,25 @@ def organize(
     if kept_rules:
         files = [p for p in files if p.name != kept_rules.name]
     total = len(files)
-    moved = skipped = failed = 0
-    # Alvos já previstos no dry-run, já que nada é movido e exists() não os enxerga.
-    simulated: set[Path] = set()
-    recorder = RunRecorder(source, destination, mode)
-    logger.info(
-        "Início: origem=%s destino=%s modo=%s dry_run=%s regras=%s",
-        source,
-        destination,
-        mode,
-        options.dry_run,
-        rules.path if rules else "nenhuma",
+    run = _Run(
+        destination, mode, rules, options.dry_run, logger, RunRecorder(source, destination, mode)
     )
-    if ignored_rules:
-        logger.info("Regras de %s ignoradas no modo data.", ignored_rules)
-    if kept_rules:
-        logger.info("Arquivo de regras %s mantido na origem.", printable(kept_rules))
+    _log_start(run, source, ignored_rules, kept_rules)
     try:
         if files and not options.dry_run:
-            # Sem histórico não há desfazer: recusa a execução antes de mover qualquer arquivo.
-            try:
-                recorder.open()
-            except OSError as exc:
-                raise OrganizerError(
-                    f"Não foi possível gravar o histórico do desfazer: {exc}"
-                ) from exc
+            _open_history(run)
         for index, item in enumerate(files, start=1):
-            try:
-                target = _target_for(item, destination, mode, rules)
-                if options.dry_run:
-                    target = collision_safe_path(target, simulated)
-                    simulated.add(target)
-                    logger.info("SIMULAÇÃO %s -> %s", printable(item), printable(target))
-                    skipped += 1
-                else:
-                    # Abre o registro antes de mover, para um problema nele não deixar um
-                    # arquivo movido sem registro.
-                    recorder.open()
-                    for folder in make_real_dirs(destination, target.parent):
-                        recorder.record_dir(folder)
-                    target = move_to_free_path(item, target)
-                    logger.info("Movido %s -> %s", printable(item), printable(target))
-                    moved += 1
-                    try:
-                        recorder.record_move(item, target)
-                    except OSError as exc:
-                        logger.error("Falha ao registrar %s no histórico: %s", printable(item), exc)
-            except OSError as exc:
-                logger.exception("Falha ao processar %s: %s", printable(item), exc)
-                failed += 1
+            _process_file(run, item)
             if on_progress:
                 on_progress(index, total)
     finally:
-        logger.info(
-            "Fim: total=%d movidos=%d simulados=%d falhas=%d",
-            total,
-            moved,
-            skipped,
-            failed,
-        )
-        recorder.close()
+        _log_end(run, total)
+        run.recorder.close()
         close_log(logger)
     return RunSummary(
         total=total,
-        moved=moved,
-        skipped=skipped,
-        failed=failed,
+        moved=run.moved,
+        skipped=run.skipped,
+        failed=run.failed,
         rules=rules.path if rules else None,
     )
