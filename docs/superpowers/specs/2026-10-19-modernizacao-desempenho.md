@@ -15,7 +15,8 @@
 | `68f7a8f` (`main` antes da refatoração) | 0,222 s / 0,222 s (45.061 / 45.109 arq/s) | 2,911 s / 2,904 s (3.436 / 3.444 arq/s) |
 | `HEAD` (fim da etapa 2) | 0,228 s / 0,232 s (43.907 / 43.167 arq/s) | 2,931 s / 2,909 s (3.412 / 3.437 arq/s) |
 
-Diferença do `HEAD` sobre a base: dry-run +2,7% (média das rodadas), real +0,4%. Ambas abaixo do limiar de 5%,
+Diferença do `HEAD` sobre a base: dry-run +2,7% e +4,5% nas duas rodadas (média de cerca de +3,6%, uma diferença absoluta de cerca de 8 ms
+sobre 10.000 arquivos), real +0,4%. Ambas abaixo do limiar de 5%,
 então não há regressão a investigar; a etapa 2 não custou desempenho mensurável.
 
 ## Perfil do `HEAD` (execução real, `cProfile`, 15 primeiras por tempo acumulado)
@@ -55,5 +56,31 @@ O `cProfile` infla o total (3,86 s contra 2,9 s sem perfil), mas as proporções
 - Consultas por arquivo (`is_file`, `stat`, `lexists`) não aparecem entre as 15 primeiras; reaproveitar
   `os.scandir`/`Path.info` tende a render pouco. Estimativa: abaixo de 3%.
 
-Nenhuma otimização foi aplicada nesta task; o critério (pelo menos 10% no benchmark, sem mudar
-comportamento) será aplicado a cada candidata.
+## Otimizações testadas (task 7)
+
+Critério: redução de pelo menos 10% na mediana do tempo real total, suíte inteira verde, nenhuma asserção
+alterada. Cada medida é `--repeat 5`, na mesma sessão, contra o `HEAD` sem alterações (medido no início e
+de novo no fim: real 2,887 s e 2,903 s, dry-run 0,229 s e 0,231 s).
+
+1. `make_real_dirs` com um único `os.lstat` por pasta (`stat.S_ISDIR`) no lugar de `is_symlink()` +
+   `is_dir()`. A recusa de link continua a cada pasta e a cada chamada, sem guardar pastas já vistas.
+2. `printable` com caminho rápido: se `str(path).isprintable()`, devolve o texto sem percorrer os
+   caracteres (saída idêntica byte a byte). Medida acumulada sobre a candidata 1.
+3. `os.scandir`/`Path.info` na listagem: não implementada. O perfil não mostra as consultas por arquivo
+   entre as 15 primeiras e a estimativa (abaixo de 3%) não chega perto do critério.
+
+| Candidata | real antes | real depois | ganho real | dry-run antes | dry-run depois | decisão |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1. um `lstat` em `make_real_dirs` | 2,887 s | 2,844 s | 1,5% | 0,229 s | 0,229 s | descartada |
+| 2. `printable` rápido (com a 1) | 2,844 s | 2,785 s | 2,1% (3,5% acumulado) | 0,229 s | 0,177 s | descartada |
+| 3. `scandir`/`Path.info` | n/a | n/a | n/a | n/a | n/a | não implementada |
+
+## Decisão
+
+Nenhuma otimização foi adotada; o código de `src/` ficou como no fim da etapa 2. O tempo real é dominado
+por `posix.link` e `posix.unlink` (cerca de 62% juntos), a criação atômica do alvo que garante não
+sobrescrever, e não é candidata. As duas candidatas viáveis somaram 3,5% no tempo real, abaixo dos 10%
+exigidos, e não justificam mexer em código de proteção de arquivos. No dry-run o caminho rápido de
+`printable` reduziu 0,229 s para 0,177 s (cerca de 23%), mas o dry-run não é o critério e a diferença
+absoluta é de 52 ms em 10.000 arquivos. A candidata `printable` pode ser reavaliada se o dry-run
+virar caso de uso crítico.
