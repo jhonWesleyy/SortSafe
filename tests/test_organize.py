@@ -422,3 +422,15 @@ def test_organize_reports_progress(tmp_path: Path) -> None:
         on_progress=lambda current, total: calls.append((current, total)),
     )
     assert calls == [(1, 2), (2, 2)]
+
+
+def test_symlink_in_source_uses_target_mtime(tmp_path: Path) -> None:
+    source, destination = tmp_path / "source", tmp_path / "destination"
+    source.mkdir()
+    real = tmp_path / "real.txt"
+    _set_mtime(real, 2020, 5)
+    (source / "link.txt").symlink_to(real)
+    organize(OrganizerOptions(source, destination, Mode.HYBRID))
+    moved = destination / "Documentos" / "2020" / "05" / "link.txt"
+    assert moved.is_symlink()
+    assert moved.resolve() == real.resolve()
