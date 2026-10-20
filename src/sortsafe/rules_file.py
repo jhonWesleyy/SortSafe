@@ -23,7 +23,9 @@ def load_rules(path: Path, *, follow_symlinks: bool) -> Rules:
     except OSError as exc:
         if exc.errno == errno.ELOOP:
             raise OrganizerError(f"O arquivo de regras é um link simbólico: {path}") from None
-        raise
+        raise OrganizerError(
+            f"Não foi possível ler o arquivo de regras {path}: {exc.strerror}"
+        ) from None
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise OrganizerError(f"O arquivo de regras não é um arquivo comum: {path}")

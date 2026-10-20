@@ -57,7 +57,7 @@ def test_mode_is_optional() -> None:
         ({}, "versao: obrigatória"),
         ({"versao": 2}, "versao: só a versão 1 é aceita"),
         ({"versao": 1, "cor": "azul"}, "cor: chave desconhecida"),
-        ({"versao": 1, "modo": "x"}, "modo: use tipo, data ou hibrido"),
+        ({"versao": 1, "modo": "x"}, "modo: use tipo ou hibrido"),
         ({"versao": 1, "pastas": {"Fotos": "A"}}, "pastas.Fotos: categoria desconhecida"),
         (_rules({"nome": "*a*"}), 'regra 1: "pasta" é obrigatória'),
         (_rules({"pasta": "A"}), 'regra 1: use "nome" e/ou "extensoes"'),
@@ -97,9 +97,16 @@ def test_boolean_version_is_rejected() -> None:
 def test_non_text_mode_is_rejected(mode: object) -> None:
     with pytest.raises(OrganizerError) as error:
         parse_rules({"versao": 1, "modo": mode}, RULES_PATH)
-    assert str(error.value) == PREFIX + "modo: use tipo, data ou hibrido"
+    assert str(error.value) == PREFIX + "modo: use tipo ou hibrido"
 
 
 def test_name_pattern_matches_decomposed_unicode() -> None:
     rules = parse_rules(_rules({"pasta": "R", "nome": "relatório*"}), RULES_PATH)
     assert rules.folder_for(unicodedata.normalize("NFD", "relatório.pdf")) == ("R",)
+
+
+def test_date_mode_is_rejected_in_rules() -> None:
+    # O modo data não usa categorias, então um arquivo de regras nunca pode escolhê-lo.
+    with pytest.raises(OrganizerError) as error:
+        parse_rules({"versao": 1, "modo": "data"}, RULES_PATH)
+    assert str(error.value) == PREFIX + "modo: use tipo ou hibrido (o modo data não usa regras)"

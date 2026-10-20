@@ -220,7 +220,7 @@ Um arquivo `sortsafe.toml` diz para qual pasta do destino vai cada arquivo, por 
 
 ```toml
 versao = 1               # obrigatória
-modo = "tipo"            # opcional: tipo, data ou hibrido; --modo tem prioridade
+modo = "tipo"            # opcional: tipo ou hibrido; --modo tem prioridade
 
 # Regras em ordem: a primeira que servir decide a pasta.
 [[regras]]
@@ -238,7 +238,7 @@ Imagens = "Mídia/Imagens"
 Outros = "Diversos"
 ```
 
-Arquivos que não casam com nenhuma regra vão para a categoria embutida (com o nome de `[pastas]`, se houver). A pasta escolhida ocupa o lugar da categoria: no modo `tipo` fica `Finanças/Faturas/fatura.pdf`, no `hibrido` `Finanças/Faturas/2024/03/fatura.pdf`. O modo `data` não usa categorias, então as regras não valem nele (com `--regras`, é erro; o `sortsafe.toml` do destino é ignorado e o log avisa).
+Arquivos que não casam com nenhuma regra vão para a categoria embutida (com o nome de `[pastas]`, se houver). A pasta escolhida ocupa o lugar da categoria: no modo `tipo` fica `Finanças/Faturas/fatura.pdf`, no `hibrido` `Finanças/Faturas/2024/03/fatura.pdf`. O modo `data` não usa categorias, então as regras não valem nele (o arquivo não pode escolher `modo = "data"`; com `--regras` e `--modo data`, é erro; o `sortsafe.toml` do destino com `--modo data` na linha de comando é ignorado e o log avisa).
 
 Há exemplos prontos para dois métodos conhecidos: [PARA](docs/exemplos/para.toml) e [Johnny.Decimal](docs/exemplos/johnny-decimal.toml). Copie um deles para `<destino>/sortsafe.toml`, adapte e rode com `--dry-run` para conferir: qualquer erro no arquivo (chave desconhecida, pasta inválida...) recusa a execução antes de mover ou criar qualquer coisa, com uma mensagem que diz a regra e o motivo.
 
@@ -289,7 +289,7 @@ Mover arquivos é uma operação que não perdoa erros. Estas são as regras que
 8. **Não segue links simbólicos plantados no destino.** Se `sortsafe.log` for um link, a execução é recusada antes de mover qualquer arquivo; se uma subpasta de categoria (como `Documentos/`) for um link, os arquivos destinados a ela não são movidos e a falha é registrada. Assim, ninguém consegue desviar seus arquivos ou fazer o log escrever em outro arquivo.
 9. **O log não pode ser forjado por nomes de arquivo.** Caracteres de controle em nomes (como quebras de linha) são escapados (`\n`) antes de irem para o log.
 10. **Toda organização pode ser desfeita**, com as mesmas garantias: o desfazer nunca sobrescreve e não segue links simbólicos plantados no destino.
-11. **O registro do desfazer não pode ser usado para mover arquivos para outros lugares.** A pasta `.sortsafe/` é criada só para o seu usuário (`0700`, arquivos `0600`), e o desfazer recusa registros que sejam links simbólicos, pertençam a outro usuário ou possam ser alterados por outros. Cada arquivo só pode voltar **diretamente** para a origem registrada e só pode sair de **dentro** do destino; uma única linha fora dessas regras invalida o registro inteiro. Além disso, cada execução precisa constar num índice privado guardado na sua conta (fora do destino), então um registro forjado — por exemplo, num disco externo preparado em outro computador — é recusado.
+11. **O registro do desfazer não pode ser usado para mover arquivos para outros lugares.** A pasta `.sortsafe/` é criada só para o seu usuário (`0700`, arquivos `0600`), e o desfazer recusa registros que sejam links simbólicos, pertençam a outro usuário ou possam ser alterados por outros. Cada arquivo só pode voltar **diretamente** para a origem registrada, nunca com nome oculto (que a organização jamais move), e só pode sair de **dentro** do destino; uma única linha fora dessas regras invalida o registro inteiro. Além disso, cada execução precisa constar num índice privado guardado na sua conta (fora do destino), então um registro forjado — por exemplo, num disco externo preparado em outro computador — é recusado.
 12. **Regras personalizadas só escolhem subpastas do destino.** Uma `pasta` precisa ser relativa, sem `..` e sem partes começando com `.` (o que protege a `.sortsafe/`); o nome do arquivo nunca vem da regra, então colisões continuam ganhando sufixo. O `sortsafe.toml` do destino é lido sem seguir links simbólicos e com limite de 1 MiB.
 
 <details>
@@ -437,7 +437,7 @@ uv run ruff format .     # formatação
 uv run pyright           # checagem de tipos
 ```
 
-O mesmo conjunto (lint, formatação, tipos e testes) roda automaticamente no [GitHub Actions](.github/workflows/ci.yml) a cada push na `main` e em pull requests, no Linux (Python 3.14, mais o 3.15 em pré-lançamento, que só emite aviso) e no macOS (Python 3.14).
+O mesmo conjunto (lint, formatação, tipos e testes) roda automaticamente no [GitHub Actions](.github/workflows/ci.yml) a cada push na `main` e em pull requests, no Linux (Python 3.14 e 3.15) e no macOS (Python 3.14).
 
 Para rodar um teste específico:
 

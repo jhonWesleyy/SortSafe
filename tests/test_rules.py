@@ -7,9 +7,6 @@ from sortsafe.domain.categories import Mode
 from sortsafe.domain.errors import OrganizerError
 from sortsafe.rules_file import MAX_RULES_SIZE, find_rules, load_rules
 
-RULES_PATH = Path("/x/sortsafe.toml")
-PREFIX = "Regras inválidas em /x/sortsafe.toml: "
-
 
 def test_find_rules_uses_destination_file(tmp_path: Path) -> None:
     (tmp_path / "sortsafe.toml").write_text("versao = 1\n")
@@ -88,3 +85,16 @@ def test_deeply_nested_toml_is_rejected(tmp_path: Path) -> None:
     with pytest.raises(OrganizerError) as error:
         load_rules(path, follow_symlinks=True)
     assert str(error.value).startswith(f"Regras inválidas em {path}: ")
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root lê arquivos mesmo sem permissão")
+def test_unreadable_rules_permission_is_explained(tmp_path: Path) -> None:
+    path = tmp_path / "regras.toml"
+    path.write_text("versao = 1\n")
+    path.chmod(0o000)
+    try:
+        with pytest.raises(OrganizerError) as error:
+            load_rules(path, follow_symlinks=True)
+    finally:
+        path.chmod(0o600)
+    assert str(error.value).startswith(f"Não foi possível ler o arquivo de regras {path}: ")
