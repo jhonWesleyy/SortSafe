@@ -18,17 +18,16 @@ jobs:
     name: ${{ matrix.os }} · Python ${{ matrix.python }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
-    continue-on-error: ${{ matrix.experimental }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          # O macOS roda só a versão usada no desenvolvimento, já que minutos de macOS
-          # custam mais em repositórios privados.
-          - { os: ubuntu-latest, python: "3.14", experimental: false }
-          - { os: macos-latest, python: "3.14", experimental: false }
-          # 3.15 em pré-lançamento: só aviso, até o 3.15.0 final
-          - { os: ubuntu-latest, python: "3.15", experimental: true }
+          # Linux cobre a versão mínima (3.14) e a mais recente (3.15); o macOS roda só a
+          # versão usada no desenvolvimento, já que minutos de macOS custam mais em
+          # repositórios privados.
+          - { os: ubuntu-latest, python: "3.14" }
+          - { os: ubuntu-latest, python: "3.15" }
+          - { os: macos-latest, python: "3.14" }
     steps:
       - uses: actions/checkout@v7
 

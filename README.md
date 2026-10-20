@@ -437,7 +437,7 @@ uv run ruff format .     # formatação
 uv run pyright           # checagem de tipos
 ```
 
-O mesmo conjunto (lint, formatação, tipos e testes) roda automaticamente no [GitHub Actions](.github/workflows/ci.yml) a cada push na `main` e em pull requests, no Linux (Python 3.14, mais o 3.15 em pré-lançamento, que só emite aviso) e no macOS (Python 3.14).
+O mesmo conjunto (lint, formatação, tipos e testes) roda automaticamente no [GitHub Actions](.github/workflows/ci.yml) a cada push na `main` e em pull requests, no Linux (Python 3.14 e 3.15) e no macOS (Python 3.14).
 
 Para rodar um teste específico:
 
