@@ -1,4 +1,5 @@
 import errno
+import logging
 import os
 import re
 from datetime import datetime
@@ -130,6 +131,48 @@ def test_move_copy_fallback_refuses_existing_target(
         move_without_overwrite(src, dst)
     assert src.read_text() == "new"
     assert dst.read_text() == "old"
+
+
+def _fail_unlink_of(monkeypatch: pytest.MonkeyPatch, *paths: Path) -> None:
+    """Faz `Path.unlink` falhar para os caminhos dados, sem chmod (que não impede o root)."""
+    original = Path.unlink
+    refused = {p.resolve() for p in paths}
+
+    def fake(self: Path, missing_ok: bool = False) -> None:
+        if self.resolve() in refused:
+            raise PermissionError(errno.EACCES, "Permission denied", str(self))
+        original(self, missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", fake)
+
+
+@pytest.mark.parametrize("hard_link", [True, False], ids=["hard-link", "copia"])
+def test_target_is_removed_when_source_cannot_be_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hard_link: bool
+) -> None:
+    source, destination = tmp_path / "source", tmp_path / "destination"
+    source.mkdir()
+    (source / "a.pdf").write_text("conteúdo")
+    if not hard_link:
+        monkeypatch.setattr(os, "link", _fail_link)
+    _fail_unlink_of(monkeypatch, source / "a.pdf")
+    result = organize(OrganizerOptions(source, destination, Mode.TYPE))
+    assert (source / "a.pdf").read_text() == "conteúdo"
+    assert list((destination / "Documentos").iterdir()) == []
+    assert (result.total, result.moved, result.failed) == (1, 0, 1)
+    assert not list((destination / ".sortsafe" / "execucoes").glob("*.jsonl"))
+
+
+def test_original_error_is_raised_when_target_cannot_be_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    src, dst = tmp_path / "a.pdf", tmp_path / "b.pdf"
+    src.write_text("conteúdo")
+    _fail_unlink_of(monkeypatch, src, dst)
+    with pytest.raises(PermissionError) as error:
+        move_without_overwrite(src, dst)
+    assert error.value.filename == str(src)
+    assert src.read_text() == "conteúdo"
 
 
 def test_dry_run_predicts_collisions_within_batch(tmp_path: Path) -> None:
@@ -451,3 +494,133 @@ def test_destination_under_a_file_reports_the_destination(tmp_path: Path) -> Non
     with pytest.raises(NotADirectoryError) as error:
         organize(OrganizerOptions(source, tmp_path / "arquivo" / "dest", Mode.TYPE))
     assert "sortsafe.toml" not in str(error.value)
+
+
+def _photo_inside_destination(tmp_path: Path, *folder: str) -> tuple[Path, Path, Path]:
+    """Destino `D` com a origem dentro dele, em `D/<folder...>`, contendo `foto.jpg`."""
+    destination = tmp_path / "D"
+    source = destination.joinpath(*folder)
+    source.mkdir(parents=True)
+    photo = source / "foto.jpg"
+    photo.write_text("foto")
+    _set_mtime(photo, 2024, 3)
+    return source, destination, photo
+
+
+@pytest.mark.parametrize("dry_run", [False, True], ids=["real", "dry-run"])
+@pytest.mark.parametrize(
+    ("mode", "folder"),
+    [(Mode.TYPE, ("Imagens",)), (Mode.HYBRID, ("Imagens", "2024", "03"))],
+    ids=["tipo", "hibrido"],
+)
+def test_file_already_in_place_is_left_alone(
+    tmp_path: Path, mode: Mode, folder: tuple[str, ...], dry_run: bool
+) -> None:
+    source, destination, photo = _photo_inside_destination(tmp_path, *folder)
+    result = organize(OrganizerOptions(source, destination, mode, dry_run))
+    assert photo.read_text() == "foto"
+    assert sorted(p.name for p in source.iterdir()) == ["foto.jpg"]
+    assert result == RunSummary(total=1, moved=0, skipped=0, failed=0, already_in_place=1)
+    log = (destination / "sortsafe.log").read_text(encoding="utf-8")
+    assert f"Já organizado {photo.resolve()}" in log
+    assert "foto (1).jpg" not in log
+    assert "ja_organizados=1" in log
+
+
+def test_only_files_out_of_place_are_moved(tmp_path: Path) -> None:
+    source, destination, photo = _photo_inside_destination(tmp_path, "Imagens")
+    (source / "nota.txt").write_text("nota")
+    result = organize(OrganizerOptions(source, destination, Mode.TYPE))
+    assert (result.total, result.moved, result.already_in_place, result.failed) == (2, 1, 1, 0)
+    assert photo.exists()
+    assert (destination / "Documentos" / "nota.txt").read_text() == "nota"
+
+
+def test_log_is_closed_when_listing_source_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source, destination = _source_with(tmp_path, "a.txt")
+    original = Path.iterdir
+
+    def fake(self: Path) -> Any:
+        if self == source.resolve():
+            raise PermissionError(errno.EACCES, "Permission denied", str(self))
+        return original(self)
+
+    # monkeypatch em vez de chmod: como root, a falta de permissão de leitura não impede listar.
+    monkeypatch.setattr(Path, "iterdir", fake)
+    with pytest.raises(PermissionError):
+        organize(OrganizerOptions(source, destination, Mode.TYPE))
+    assert logging.getLogger(f"sortsafe.{destination.resolve()}").handlers == []
+    log = (destination / "sortsafe.log").read_text(encoding="utf-8")
+    assert "Início:" in log
+    assert "Fim: total=0" in log
+    assert not (destination / ".sortsafe").exists()
+    assert (source / "a.txt").exists()
+
+
+def test_log_start_escapes_control_characters_in_paths(tmp_path: Path) -> None:
+    source, destination = tmp_path / "ori\ngem", tmp_path / "des\ntino"
+    source.mkdir()
+    rules = tmp_path / "re\ngras.toml"
+    rules.write_text(INVOICE_RULES)
+    organize(OrganizerOptions(source, destination, Mode.TYPE, rules_path=rules))
+    lines = (destination / "sortsafe.log").read_text(encoding="utf-8").splitlines()
+    start = next(line for line in lines if "Início:" in line)
+    assert "ori\\ngem" in start
+    assert "des\\ntino" in start
+    assert "re\\ngras.toml" in start
+    assert len(lines) == 2
+
+
+def test_ignored_rules_path_is_escaped_in_log(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    destination = tmp_path / "des\ntino"
+    destination.mkdir()
+    (destination / "sortsafe.toml").write_text(INVOICE_RULES)
+    organize(OrganizerOptions(source, destination, Mode.DATE))
+    lines = (destination / "sortsafe.log").read_text(encoding="utf-8").splitlines()
+    ignored = next(line for line in lines if "ignoradas no modo data" in line)
+    assert "des\\ntino" in ignored
+    assert len(lines) == 3
+
+
+def _is_case_insensitive(folder: Path) -> bool:
+    probe = folder / "Caixa"
+    probe.touch()
+    try:
+        return (folder / "cAIXA").exists()
+    finally:
+        probe.unlink()
+
+
+@pytest.mark.parametrize("dry_run", [False, True], ids=["real", "dry-run"])
+def test_file_in_place_with_folder_in_other_case(tmp_path: Path, dry_run: bool) -> None:
+    if not _is_case_insensitive(tmp_path):
+        pytest.skip("só num disco que não diferencia maiúsculas (ex.: macOS)")
+    source, destination, photo = _photo_inside_destination(tmp_path, "imagens")
+    result = organize(OrganizerOptions(source, destination, Mode.TYPE, dry_run))
+    assert sorted(p.name for p in source.iterdir()) == ["foto.jpg"]
+    assert photo.read_text() == "foto"
+    assert (result.moved, result.skipped, result.already_in_place) == (0, 0, 1)
+
+
+def test_folder_in_other_case_is_distinct_on_case_sensitive_disk(tmp_path: Path) -> None:
+    if _is_case_insensitive(tmp_path):
+        pytest.skip("só num disco que diferencia maiúsculas")
+    source, destination, photo = _photo_inside_destination(tmp_path, "imagens")
+    result = organize(OrganizerOptions(source, destination, Mode.TYPE))
+    assert (result.moved, result.already_in_place) == (1, 0)
+    assert not photo.exists()
+    assert (destination / "Imagens" / "foto.jpg").read_text() == "foto"
+
+
+def test_symlink_to_source_folder_is_not_in_place(tmp_path: Path) -> None:
+    if _is_case_insensitive(tmp_path):
+        pytest.skip("precisa de Imagens e imagens lado a lado")
+    source, destination, photo = _photo_inside_destination(tmp_path, "imagens")
+    (destination / "Imagens").symlink_to(source, target_is_directory=True)
+    result = organize(OrganizerOptions(source, destination, Mode.TYPE))
+    assert (result.moved, result.already_in_place, result.failed) == (0, 0, 1)
+    assert photo.read_text() == "foto"

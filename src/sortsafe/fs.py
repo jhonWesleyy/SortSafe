@@ -1,5 +1,6 @@
 """Operações de disco com as proteções do SortSafe: nada sobrescreve, nada segue link simbólico."""
 
+import contextlib
 import os
 import shutil
 import stat
@@ -56,6 +57,24 @@ def check_real_dirs(destination: Path, folder: Path) -> None:
             )
 
 
+def is_same_entry(destination: Path, item: Path, target: Path) -> bool:
+    """Diz se o alvo é o próprio arquivo, inclusive em discos que ignoram maiúsculas.
+
+    Num disco que não diferencia maiúsculas (padrão do macOS), `D/imagens/foto.jpg` e
+    `D/Imagens/foto.jpg` são o mesmo arquivo. Por isso compara a pasta pela identidade no
+    disco, com `lstat` e exigindo pastas reais abaixo do destino, para um link não contar.
+    """
+    if target == item:
+        return True
+    if target.name != item.name:
+        return False
+    try:
+        check_real_dirs(destination, target.parent)
+        return os.path.samestat(os.lstat(target.parent), os.lstat(item.parent))
+    except OSError:
+        return False
+
+
 def _copy_exclusive(source: Path, target: Path) -> None:
     if source.is_symlink():
         os.symlink(os.readlink(source), target)
@@ -79,7 +98,8 @@ def move_without_overwrite(source: Path, target: Path) -> None:
     """Move sem nunca substituir: levanta FileExistsError se o alvo já existir.
 
     A criação do alvo é atômica (hard link ou abertura exclusiva), então um arquivo que surja
-    no destino depois da checagem de colisão também é preservado.
+    no destino depois da checagem de colisão também é preservado. Se a origem não puder ser
+    removida, o alvo recém-criado é apagado e a exceção original sai: o arquivo fica só na origem.
     """
     try:
         os.link(source, target, follow_symlinks=False)
@@ -88,7 +108,14 @@ def move_without_overwrite(source: Path, target: Path) -> None:
     except OSError:
         # Outro sistema de arquivos ou sem suporte a hard links (ex.: exFAT): copia.
         _copy_exclusive(source, target)
-    source.unlink()
+    try:
+        source.unlink()
+    except OSError:
+        # Só OSError: ele garante que a origem continua lá. Com BaseException, um Ctrl+C logo
+        # depois de um unlink bem-sucedido apagaria o único exemplar. A origem nunca é tocada.
+        with contextlib.suppress(OSError):
+            target.unlink()
+        raise
 
 
 def move_to_free_path(source: Path, target: Path) -> Path:

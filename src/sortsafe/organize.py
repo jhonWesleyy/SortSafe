@@ -9,7 +9,13 @@ from sortsafe.domain.categories import Mode
 from sortsafe.domain.errors import OrganizerError
 from sortsafe.domain.planning import target_parts
 from sortsafe.domain.rules import Rules
-from sortsafe.fs import collision_safe_path, list_source_files, make_real_dirs, move_to_free_path
+from sortsafe.fs import (
+    collision_safe_path,
+    is_same_entry,
+    list_source_files,
+    make_real_dirs,
+    move_to_free_path,
+)
 from sortsafe.history import RunRecorder
 from sortsafe.log import close_log, configure_log, printable
 from sortsafe.rules_file import find_rules
@@ -30,6 +36,7 @@ class RunSummary:
     moved: int
     skipped: int
     failed: int
+    already_in_place: int = 0
     rules: Path | None = None
 
 
@@ -65,9 +72,11 @@ class _Run:
     dry_run: bool
     logger: logging.Logger
     recorder: RunRecorder
+    total: int = 0
     moved: int = 0
     skipped: int = 0
     failed: int = 0
+    already_in_place: int = 0
     # Alvos já previstos no dry-run, já que nada é movido e exists() não os enxerga.
     simulated: set[Path] = field(default_factory=set[Path])
 
@@ -109,11 +118,20 @@ def _move_file(run: _Run, item: Path, target: Path) -> None:
         run.logger.error("Falha ao registrar %s no histórico: %s", printable(item), exc)
 
 
+def _keep_in_place(run: _Run, item: Path) -> None:
+    # Com a origem dentro do destino, o alvo pode ser o próprio arquivo: movê-lo só criaria
+    # um "nome (1).ext" ao lado dele.
+    run.logger.info("Já organizado %s", printable(item))
+    run.already_in_place += 1
+
+
 def _process_file(run: _Run, item: Path) -> None:
     """Move (ou simula) um arquivo; falhas de `OSError` são contadas sem parar o lote."""
     try:
         target = _target_for(item, run.destination, run.mode, run.rules)
-        if run.dry_run:
+        if is_same_entry(run.destination, item, target):
+            _keep_in_place(run, item)
+        elif run.dry_run:
             _simulate_file(run, item, target)
         else:
             _move_file(run, item, target)
@@ -130,30 +148,28 @@ def _open_history(run: _Run) -> None:
         raise OrganizerError(f"Não foi possível gravar o histórico do desfazer: {exc}") from exc
 
 
-def _log_start(
-    run: _Run, source: Path, ignored_rules: Path | None, kept_rules: Path | None
-) -> None:
+def _log_start(run: _Run, source: Path, ignored_rules: Path | None) -> None:
     run.logger.info(
         "Início: origem=%s destino=%s modo=%s dry_run=%s regras=%s",
-        source,
-        run.destination,
+        printable(source),
+        printable(run.destination),
         run.mode,
         run.dry_run,
-        run.rules.path if run.rules else "nenhuma",
+        printable(run.rules.path) if run.rules else "nenhuma",
     )
     if ignored_rules:
-        run.logger.info("Regras de %s ignoradas no modo data.", ignored_rules)
-    if kept_rules:
-        run.logger.info("Arquivo de regras %s mantido na origem.", printable(kept_rules))
+        run.logger.info("Regras de %s ignoradas no modo data.", printable(ignored_rules))
 
 
-def _log_end(run: _Run, total: int) -> None:
+def _log_end(run: _Run) -> None:
+    in_place = f" ja_organizados={run.already_in_place}" if run.already_in_place else ""
     run.logger.info(
-        "Fim: total=%d movidos=%d simulados=%d falhas=%d",
-        total,
+        "Fim: total=%d movidos=%d simulados=%d falhas=%d%s",
+        run.total,
         run.moved,
         run.skipped,
         run.failed,
+        in_place,
     )
 
 
@@ -167,6 +183,14 @@ def _files_to_organize(source: Path, rules: Rules | None) -> tuple[list[Path], P
     return files, kept_rules
 
 
+def _list_files(run: _Run, source: Path) -> list[Path]:
+    files, kept_rules = _files_to_organize(source, run.rules)
+    if kept_rules:
+        run.logger.info("Arquivo de regras %s mantido na origem.", printable(kept_rules))
+    run.total = len(files)
+    return files
+
+
 def organize(
     options: OrganizerOptions, *, on_progress: Callable[[int, int], None] | None = None
 ) -> RunSummary:
@@ -175,8 +199,6 @@ def organize(
     rules, mode, ignored_rules = _resolve_rules_and_mode(options, destination)
     destination.mkdir(parents=True, exist_ok=True)
     logger = configure_log(destination)
-    files, kept_rules = _files_to_organize(source, rules)
-    total = len(files)
     run = _Run(
         destination=destination,
         mode=mode,
@@ -185,22 +207,25 @@ def organize(
         logger=logger,
         recorder=RunRecorder(source, destination, mode),
     )
-    _log_start(run, source, ignored_rules, kept_rules)
     try:
+        _log_start(run, source, ignored_rules)
+        # Dentro do try: se a listagem falhar, o log ainda é fechado.
+        files = _list_files(run, source)
         if files and not options.dry_run:
             _open_history(run)
         for index, item in enumerate(files, start=1):
             _process_file(run, item)
             if on_progress:
-                on_progress(index, total)
+                on_progress(index, run.total)
     finally:
-        _log_end(run, total)
+        _log_end(run)
         run.recorder.close()
         close_log(logger)
     return RunSummary(
-        total=total,
+        total=run.total,
         moved=run.moved,
         skipped=run.skipped,
         failed=run.failed,
+        already_in_place=run.already_in_place,
         rules=rules.path if rules else None,
     )

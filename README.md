@@ -284,7 +284,7 @@ Mover arquivos é uma operação que não perdoa erros. Estas são as regras que
    - o destino fica **dentro** da origem;
    - o destino existe, mas é um arquivo.
 5. **Falhas não interrompem o lote.** Se um arquivo não puder ser movido (por exemplo, por falta de permissão), o erro é registrado no log, contado no resumo, e os demais arquivos continuam sendo processados.
-6. **Nunca perde dados em uma falha.** No pior caso, um arquivo pode ficar presente na origem *e* no destino — nunca em nenhum dos dois.
+6. **Nunca perde dados em uma falha.** Se o arquivo não puder ser removido da origem (por exemplo, numa pasta só leitura), a cópia recém-criada no destino é apagada e ele continua só na origem, com a falha registrada. Só num caso extremo (essa cópia também não pode ser apagada, ou o processo é interrompido no meio da operação) ele pode ficar na origem *e* no destino — nunca em nenhum dos dois.
 7. **Links simbólicos são movidos como links**, sem copiar o conteúdo para onde apontam.
 8. **Não segue links simbólicos plantados no destino.** Se `sortsafe.log` for um link, a execução é recusada antes de mover qualquer arquivo; se uma subpasta de categoria (como `Documentos/`) for um link, os arquivos destinados a ela não são movidos e a falha é registrada. Assim, ninguém consegue desviar seus arquivos ou fazer o log escrever em outro arquivo.
 9. **O log não pode ser forjado por nomes de arquivo.** Caracteres de controle em nomes (como quebras de linha) são escapados (`\n`) antes de irem para o log.
@@ -324,6 +324,8 @@ Toda execução — inclusive as simulações — acrescenta entradas em `sortsa
 *(caminhos encurtados para leitura; no log real eles são absolutos)*
 
 O log é útil para conferir uma simulação, auditar o que foi movido e encontrar o novo local de um arquivo. Falhas aparecem como `ERROR Falha ao processar ...`, com o detalhe do erro.
+
+Se a origem fica dentro do destino (por exemplo, `--destino ~ --origem ~/Downloads`), um arquivo cujo alvo é o próprio lugar onde ele já está não é movido nem renomeado: o log mostra `INFO Já organizado ...`, a linha `Fim:` ganha `ja_organizados=N` e o resumo da CLI mostra `N já organizados`. Isso vale também no `--dry-run` e em discos que não diferenciam maiúsculas (padrão do macOS): uma pasta `imagens` já existente conta como o lugar de `Imagens`.
 
 > **Nota:** mesmo no `--dry-run`, a pasta de destino é criada (vazia, exceto pelo log), para que a simulação possa ser registrada.
 
@@ -376,7 +378,7 @@ flowchart TD
 
 | Peça | Responsabilidade |
 |---|---|
-| `organize(options, *, on_progress)` | Ponto de entrada da lógica; devolve um `RunSummary` com `total`, `moved`, `skipped` (simulados) e `failed` |
+| `organize(options, *, on_progress)` | Ponto de entrada da lógica; devolve um `RunSummary` com `total`, `moved`, `skipped` (simulados), `failed` e `already_in_place` (arquivos que já estavam no lugar) |
 | `validate_paths` | Normaliza os caminhos e rejeita combinações perigosas |
 | `_target_for` | Calcula o caminho de destino conforme o modo e a data de modificação |
 | `move_without_overwrite` | Move de forma atômica, recusando substituir arquivos |

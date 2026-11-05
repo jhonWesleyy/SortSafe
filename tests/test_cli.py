@@ -292,3 +292,50 @@ def test_version_is_consistent(
     with pytest.raises(SystemExit):
         main()
     assert capsys.readouterr().out.strip() == "sortsafe 0.2.0"
+
+
+@pytest.mark.parametrize("dry_run", [False, True], ids=["real", "dry-run"])
+def test_file_already_in_place_exits_with_code_0(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    dry_run: bool,
+) -> None:
+    destination = tmp_path / "D"
+    source = destination / "Imagens"
+    source.mkdir(parents=True)
+    (source / "foto.jpg").write_text("foto")
+    argv = ["sortsafe", "--origem", str(source), "--destino", str(destination), "--modo", "tipo"]
+    monkeypatch.setattr(sys, "argv", [*argv, "--dry-run"] if dry_run else argv)
+    assert main() == 0
+    out = capsys.readouterr().out
+    assert "1 arquivos, 0 " in out
+    assert "1 já organizados, 0 falhas." in out
+    assert (source / "foto.jpg").exists()
+    assert not (source / "foto (1).jpg").exists()
+
+
+def test_summary_omits_already_in_place_when_zero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source, destination = tmp_path / "source", tmp_path / "destination"
+    source.mkdir()
+    (source / "a.txt").write_text("a")
+    argv = ["sortsafe", "--origem", str(source), "--destino", str(destination)]
+    monkeypatch.setattr(sys, "argv", argv)
+    assert main() == 0
+    assert "já organizados" not in capsys.readouterr().out
+
+
+def test_main_accepts_argv_without_touching_sys_argv(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["sortsafe", "--modo", "invalido"])
+    source, destination = tmp_path / "source", tmp_path / "destination"
+    source.mkdir()
+    (source / "a.txt").write_text("a")
+    assert main(["--origem", str(source), "--destino", str(destination)]) == 0
+    assert (destination / "Documentos").is_dir()
+    assert main(["desfazer", "--destino", str(destination)]) == 0
+    assert (source / "a.txt").read_text() == "a"
+    assert "Desfeito: 1 arquivos devolvidos" in capsys.readouterr().out

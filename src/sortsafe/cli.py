@@ -111,10 +111,12 @@ def _main_undo(argv: list[str]) -> int:
     return 1 if summary.not_found or summary.failed or summary.mark_error else 0
 
 
-def main() -> int:
-    if sys.argv[1:2] == ["desfazer"]:
-        return _main_undo(sys.argv[2:])
-    args = _parser().parse_args()
+def main(argv: list[str] | None = None) -> int:
+    """Ponto de entrada; `argv` sem o nome do programa (padrão: `sys.argv[1:]`)."""
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["desfazer"]:
+        return _main_undo(argv[1:])
+    args = _parser().parse_args(argv)
     try:
         source = args.origem or _ask_path("Pasta de origem")
         destination = args.destino or _ask_path("Pasta de destino")
@@ -138,7 +140,10 @@ def main() -> int:
         action, count = "simulados", summary.skipped
     else:
         action, count = "movidos", summary.moved
-    print(f"Concluído: {summary.total} arquivos, {count} {action}, {summary.failed} falhas.")
+    in_place = f"{summary.already_in_place} já organizados, " if summary.already_in_place else ""
+    print(
+        f"Concluído: {summary.total} arquivos, {count} {action}, {in_place}{summary.failed} falhas."
+    )
     if summary.rules:
         print(f"Regras: {printable(summary.rules)}")
     print(f"Log: {destination.expanduser().resolve() / 'sortsafe.log'}")
