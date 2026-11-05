@@ -7,6 +7,11 @@ Todas as mudanças relevantes do SortSafe. O formato segue o [Keep a Changelog](
 ### Corrigido
 
 - Quando o arquivo não pode ser removido da origem (ex.: pasta só leitura), a cópia criada no destino é apagada: antes ele ficava nos dois lugares, sem entrar no histórico do desfazer, e a execução seguinte criava `arquivo (1).ext`.
+- Com a origem dentro do destino (ex.: `--origem D/Imagens --destino D --modo tipo`), um arquivo que já está no lugar certo não é mais renomeado para `foto (1).jpg` nem contado como movido; o log registra `Já organizado`. O `--dry-run` se comporta igual.
+
+### Alterado
+
+- `RunSummary` ganhou o campo `already_in_place`, e o resumo da CLI mostra `N já organizados` quando há algum.
 
 ## [0.2.0] - 2026-10-20
 

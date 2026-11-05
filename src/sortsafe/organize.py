@@ -30,6 +30,7 @@ class RunSummary:
     moved: int
     skipped: int
     failed: int
+    already_in_place: int = 0
     rules: Path | None = None
 
 
@@ -68,6 +69,7 @@ class _Run:
     moved: int = 0
     skipped: int = 0
     failed: int = 0
+    already_in_place: int = 0
     # Alvos já previstos no dry-run, já que nada é movido e exists() não os enxerga.
     simulated: set[Path] = field(default_factory=set[Path])
 
@@ -109,11 +111,20 @@ def _move_file(run: _Run, item: Path, target: Path) -> None:
         run.logger.error("Falha ao registrar %s no histórico: %s", printable(item), exc)
 
 
+def _keep_in_place(run: _Run, item: Path) -> None:
+    # Com a origem dentro do destino, o alvo pode ser o próprio arquivo: movê-lo só criaria
+    # um "nome (1).ext" ao lado dele.
+    run.logger.info("Já organizado %s", printable(item))
+    run.already_in_place += 1
+
+
 def _process_file(run: _Run, item: Path) -> None:
     """Move (ou simula) um arquivo; falhas de `OSError` são contadas sem parar o lote."""
     try:
         target = _target_for(item, run.destination, run.mode, run.rules)
-        if run.dry_run:
+        if target == item:
+            _keep_in_place(run, item)
+        elif run.dry_run:
             _simulate_file(run, item, target)
         else:
             _move_file(run, item, target)
@@ -148,12 +159,14 @@ def _log_start(
 
 
 def _log_end(run: _Run, total: int) -> None:
+    in_place = f" ja_organizados={run.already_in_place}" if run.already_in_place else ""
     run.logger.info(
-        "Fim: total=%d movidos=%d simulados=%d falhas=%d",
+        "Fim: total=%d movidos=%d simulados=%d falhas=%d%s",
         total,
         run.moved,
         run.skipped,
         run.failed,
+        in_place,
     )
 
 
@@ -202,5 +215,6 @@ def organize(
         moved=run.moved,
         skipped=run.skipped,
         failed=run.failed,
+        already_in_place=run.already_in_place,
         rules=rules.path if rules else None,
     )

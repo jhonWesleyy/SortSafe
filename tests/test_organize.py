@@ -493,3 +493,43 @@ def test_destination_under_a_file_reports_the_destination(tmp_path: Path) -> Non
     with pytest.raises(NotADirectoryError) as error:
         organize(OrganizerOptions(source, tmp_path / "arquivo" / "dest", Mode.TYPE))
     assert "sortsafe.toml" not in str(error.value)
+
+
+def _photo_inside_destination(tmp_path: Path, *folder: str) -> tuple[Path, Path, Path]:
+    """Destino `D` com a origem dentro dele, em `D/<folder...>`, contendo `foto.jpg`."""
+    destination = tmp_path / "D"
+    source = destination.joinpath(*folder)
+    source.mkdir(parents=True)
+    photo = source / "foto.jpg"
+    photo.write_text("foto")
+    _set_mtime(photo, 2024, 3)
+    return source, destination, photo
+
+
+@pytest.mark.parametrize("dry_run", [False, True], ids=["real", "dry-run"])
+@pytest.mark.parametrize(
+    ("mode", "folder"),
+    [(Mode.TYPE, ("Imagens",)), (Mode.HYBRID, ("Imagens", "2024", "03"))],
+    ids=["tipo", "hibrido"],
+)
+def test_file_already_in_place_is_left_alone(
+    tmp_path: Path, mode: Mode, folder: tuple[str, ...], dry_run: bool
+) -> None:
+    source, destination, photo = _photo_inside_destination(tmp_path, *folder)
+    result = organize(OrganizerOptions(source, destination, mode, dry_run))
+    assert photo.read_text() == "foto"
+    assert sorted(p.name for p in source.iterdir()) == ["foto.jpg"]
+    assert result == RunSummary(total=1, moved=0, skipped=0, failed=0, already_in_place=1)
+    log = (destination / "sortsafe.log").read_text(encoding="utf-8")
+    assert f"Já organizado {photo.resolve()}" in log
+    assert "foto (1).jpg" not in log
+    assert "ja_organizados=1" in log
+
+
+def test_only_files_out_of_place_are_moved(tmp_path: Path) -> None:
+    source, destination, photo = _photo_inside_destination(tmp_path, "Imagens")
+    (source / "nota.txt").write_text("nota")
+    result = organize(OrganizerOptions(source, destination, Mode.TYPE))
+    assert (result.total, result.moved, result.already_in_place, result.failed) == (2, 1, 1, 0)
+    assert photo.exists()
+    assert (destination / "Documentos" / "nota.txt").read_text() == "nota"

@@ -138,7 +138,10 @@ def main() -> int:
         action, count = "simulados", summary.skipped
     else:
         action, count = "movidos", summary.moved
-    print(f"Concluído: {summary.total} arquivos, {count} {action}, {summary.failed} falhas.")
+    in_place = f"{summary.already_in_place} já organizados, " if summary.already_in_place else ""
+    print(
+        f"Concluído: {summary.total} arquivos, {count} {action}, {in_place}{summary.failed} falhas."
+    )
     if summary.rules:
         print(f"Regras: {printable(summary.rules)}")
     print(f"Log: {destination.expanduser().resolve() / 'sortsafe.log'}")
