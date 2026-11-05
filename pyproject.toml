@@ -16,7 +16,12 @@ requires = ["uv_build>=0.12.0,<0.13"]
 build-backend = "uv_build"
 
 [dependency-groups]
-dev = ["pytest>=8.0", "ruff>=0.6", "pyright>=1.1"]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+    "pyright>=1.1",
+    "pytest-cov>=7.1.0",
+]
 
 [tool.ruff]
 line-length = 100
@@ -33,4 +38,14 @@ include = ["src", "tests"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
-addopts = "-q"
+addopts = "-q --cov --cov-report=term-missing"
+
+[tool.coverage.run]
+source = ["src/sortsafe"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+# Cobertura medida na 0.3.0: 95,57%, arredondada para baixo até o múltiplo de 5.
+fail_under = 95
+exclude_also = ['if __name__ == "__main__":']

@@ -4,6 +4,10 @@ Todas as mudanças relevantes do SortSafe. O formato segue o [Keep a Changelog](
 
 ## [Não lançado]
 
+### Adicionado
+
+- Medição de cobertura dos testes (`pytest-cov`, linhas e ramos) em todo `uv run pytest`, com mínimo de 95%, e badge de cobertura no README.
+
 ### Corrigido
 
 - Quando o arquivo não pode ser removido da origem (ex.: pasta só leitura), a cópia criada no destino é apagada: antes ele ficava nos dois lugares, sem entrar no histórico do desfazer, e a execução seguinte criava `arquivo (1).ext`.

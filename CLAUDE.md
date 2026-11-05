@@ -17,8 +17,8 @@ Python 3.14+, `uv` para ambiente e dependências, Ruff (lint, `line-length = 100
 ```bash
 uv sync --all-groups
 uv run pytest
-uv run pytest tests/test_organize.py::test_collision_gets_safe_suffix   # um único teste
-uv run pytest -k dry_run                                             # por nome
+uv run pytest --no-cov tests/test_organize.py::test_collision_gets_safe_suffix   # um único teste
+uv run pytest --no-cov -k dry_run                                             # por nome
 uv run ruff check .
 uv run ruff format .
 uv run pyright
@@ -27,7 +27,7 @@ uv run sortsafe --help
 
 O CI (`.github/workflows/ci.yml`) roda esses mesmos comandos a cada push na `main` e em PRs, em Ubuntu (Python 3.14 e 3.15) e macOS (3.14); `uv sync --locked` falha se o `uv.lock` estiver desatualizado.
 
-O pytest já usa `pythonpath = ["src"]`, então os testes importam `sortsafe` sem instalação.
+O pytest já usa `pythonpath = ["src"]`, então os testes importam `sortsafe` sem instalação. O `addopts` liga o `pytest-cov` (`--cov --cov-report=term-missing`); `[tool.coverage.*]` mede `src/sortsafe` com ramos, exclui o bloco `if __name__ == "__main__"` e tem `fail_under = 95` (a medida arredondada para baixo ao múltiplo de 5). Ao mudar o número, atualize também o badge de cobertura do README.
 
 ## Arquitetura
 

@@ -10,6 +10,7 @@
 [![uv](https://img.shields.io/badge/gerenciado%20com-uv-DE5FE9)](https://docs.astral.sh/uv/)
 [![Ruff](https://img.shields.io/badge/lint-ruff-D7FF64?logo=ruff&logoColor=black)](https://docs.astral.sh/ruff/)
 [![Pyright estrito](https://img.shields.io/badge/tipagem-pyright%20estrito-blue)](https://microsoft.github.io/pyright/)
+[![Cobertura 96%](https://img.shields.io/badge/cobertura-96%25-brightgreen)](#desenvolvimento)
 [![Sem dependências](https://img.shields.io/badge/depend%C3%AAncias-nenhuma-brightgreen)](pyproject.toml)
 
 </div>
@@ -439,19 +440,21 @@ O projeto usa [uv](https://docs.astral.sh/uv/) para ambiente e dependências, [R
 ```bash
 uv sync --all-groups     # instala as ferramentas de desenvolvimento
 
-uv run pytest            # roda os testes
+uv run pytest            # roda os testes e mede a cobertura
 uv run ruff check .      # lint
 uv run ruff format .     # formatação
 uv run pyright           # checagem de tipos
 ```
 
+O `uv run pytest` mede a cobertura de linhas e ramos de `src/sortsafe` (com `pytest-cov`, configurado no `pyproject.toml`), mostra as linhas que faltam e falha se ela ficar abaixo de 95%, igual no seu computador e no CI.
+
 O mesmo conjunto (lint, formatação, tipos e testes) roda automaticamente no [GitHub Actions](.github/workflows/ci.yml) a cada push na `main` e em pull requests, no Linux (Python 3.14 e 3.15) e no macOS (Python 3.14).
 
-Para rodar um teste específico:
+Para rodar um teste específico (com `--no-cov`, já que um subconjunto dos testes não alcança a cobertura mínima):
 
 ```bash
-uv run pytest tests/test_organize.py::test_collision_gets_safe_suffix
-uv run pytest -k dry_run
+uv run pytest --no-cov tests/test_organize.py::test_collision_gets_safe_suffix
+uv run pytest --no-cov -k dry_run
 ```
 
 ### Convenções
