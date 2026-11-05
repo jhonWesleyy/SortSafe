@@ -114,7 +114,19 @@ Log: /caminho/para/Organizados/sortsafe.log
 - [Python 3.14](https://www.python.org/downloads/) ou superior
 - [uv](https://docs.astral.sh/uv/getting-started/installation/)
 
-### Como comando global (recomendado para uso)
+### Como comando global, sem clonar (recomendado para uso)
+
+```bash
+uv tool install git+https://github.com/jhonWesleyy/SortSafe
+```
+
+Isso instala a versão mais recente da `main`. Para fixar uma versão lançada, indique a tag:
+
+```bash
+uv tool install git+https://github.com/jhonWesleyy/SortSafe@v0.3.0
+```
+
+Também é possível instalar a partir de um clone local:
 
 ```bash
 git clone https://github.com/jhonWesleyy/SortSafe.git

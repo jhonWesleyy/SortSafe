@@ -8,6 +8,7 @@ Todas as mudanças relevantes do SortSafe. O formato segue o [Keep a Changelog](
 
 - Medição de cobertura dos testes (`pytest-cov`, linhas e ramos) em todo `uv run pytest`, com mínimo de 95%, e badge de cobertura no README.
 - Metadados do pacote no `pyproject.toml`: autor, palavras-chave, classificadores (Python 3.14 e 3.15, MIT, POSIX, macOS, Linux, console, utilitários, sistemas de arquivos) e links para o repositório, o changelog e as issues.
+- O README mostra como instalar sem clonar o repositório (`uv tool install git+https://github.com/jhonWesleyy/SortSafe`), inclusive numa versão fixa (`@v0.3.0`).
 - Dependabot (`.github/dependabot.yml`) para as actions do CI e o `uv.lock`, com atualização mensal.
 
 ### Segurança
