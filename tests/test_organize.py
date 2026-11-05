@@ -132,6 +132,48 @@ def test_move_copy_fallback_refuses_existing_target(
     assert dst.read_text() == "old"
 
 
+def _fail_unlink_of(monkeypatch: pytest.MonkeyPatch, *paths: Path) -> None:
+    """Faz `Path.unlink` falhar para os caminhos dados, sem chmod (que não impede o root)."""
+    original = Path.unlink
+    refused = {p.resolve() for p in paths}
+
+    def fake(self: Path, missing_ok: bool = False) -> None:
+        if self.resolve() in refused:
+            raise PermissionError(errno.EACCES, "Permission denied", str(self))
+        original(self, missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", fake)
+
+
+@pytest.mark.parametrize("hard_link", [True, False], ids=["hard-link", "copia"])
+def test_target_is_removed_when_source_cannot_be_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hard_link: bool
+) -> None:
+    source, destination = tmp_path / "source", tmp_path / "destination"
+    source.mkdir()
+    (source / "a.pdf").write_text("conteúdo")
+    if not hard_link:
+        monkeypatch.setattr(os, "link", _fail_link)
+    _fail_unlink_of(monkeypatch, source / "a.pdf")
+    result = organize(OrganizerOptions(source, destination, Mode.TYPE))
+    assert (source / "a.pdf").read_text() == "conteúdo"
+    assert list((destination / "Documentos").iterdir()) == []
+    assert (result.total, result.moved, result.failed) == (1, 0, 1)
+    assert not list((destination / ".sortsafe" / "execucoes").glob("*.jsonl"))
+
+
+def test_original_error_is_raised_when_target_cannot_be_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    src, dst = tmp_path / "a.pdf", tmp_path / "b.pdf"
+    src.write_text("conteúdo")
+    _fail_unlink_of(monkeypatch, src, dst)
+    with pytest.raises(PermissionError) as error:
+        move_without_overwrite(src, dst)
+    assert error.value.filename == str(src)
+    assert src.read_text() == "conteúdo"
+
+
 def test_dry_run_predicts_collisions_within_batch(tmp_path: Path) -> None:
     source, destination = tmp_path / "source", tmp_path / "destination"
     source.mkdir()

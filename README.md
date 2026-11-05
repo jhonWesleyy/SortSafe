@@ -284,7 +284,7 @@ Mover arquivos é uma operação que não perdoa erros. Estas são as regras que
    - o destino fica **dentro** da origem;
    - o destino existe, mas é um arquivo.
 5. **Falhas não interrompem o lote.** Se um arquivo não puder ser movido (por exemplo, por falta de permissão), o erro é registrado no log, contado no resumo, e os demais arquivos continuam sendo processados.
-6. **Nunca perde dados em uma falha.** No pior caso, um arquivo pode ficar presente na origem *e* no destino — nunca em nenhum dos dois.
+6. **Nunca perde dados em uma falha.** Se o arquivo não puder ser removido da origem (por exemplo, numa pasta só leitura), a cópia recém-criada no destino é apagada e ele continua só na origem, com a falha registrada. Só num caso extremo (essa cópia também não pode ser apagada, ou o processo é interrompido no meio da operação) ele pode ficar na origem *e* no destino — nunca em nenhum dos dois.
 7. **Links simbólicos são movidos como links**, sem copiar o conteúdo para onde apontam.
 8. **Não segue links simbólicos plantados no destino.** Se `sortsafe.log` for um link, a execução é recusada antes de mover qualquer arquivo; se uma subpasta de categoria (como `Documentos/`) for um link, os arquivos destinados a ela não são movidos e a falha é registrada. Assim, ninguém consegue desviar seus arquivos ou fazer o log escrever em outro arquivo.
 9. **O log não pode ser forjado por nomes de arquivo.** Caracteres de controle em nomes (como quebras de linha) são escapados (`\n`) antes de irem para o log.

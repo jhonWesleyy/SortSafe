@@ -2,6 +2,12 @@
 
 Todas as mudanças relevantes do SortSafe. O formato segue o [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/) e o projeto usa [versionamento semântico](https://semver.org/lang/pt-BR/).
 
+## [Não lançado]
+
+### Corrigido
+
+- Quando o arquivo não pode ser removido da origem (ex.: pasta só leitura), a cópia criada no destino é apagada: antes ele ficava nos dois lugares, sem entrar no histórico do desfazer, e a execução seguinte criava `arquivo (1).ext`.
+
 ## [0.2.0] - 2026-10-20
 
 ### Adicionado
@@ -36,4 +42,5 @@ Todas as mudanças relevantes do SortSafe. O formato segue o [Keep a Changelog](
 - A ajuda do `--modo` descreve a estrutura que cada modo cria.
 - CI no GitHub Actions (Ruff, Pyright estrito e pytest).
 
+[Não lançado]: https://github.com/jhonWesleyy/SortSafe/compare/v0.2.0...HEAD
 [0.2.0]: https://github.com/jhonWesleyy/SortSafe/releases/tag/v0.2.0
