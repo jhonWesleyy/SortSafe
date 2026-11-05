@@ -1,12 +1,30 @@
 [project]
 name = "sortsafe"
-version = "0.2.0"
+version = "0.3.0"
 description = "CLI para organizar arquivos por tipo e data"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.14"
+authors = [{ name = "Jhonatta Wesley" }]
+keywords = ["arquivos", "organizador", "cli", "downloads", "files", "organizer"]
+classifiers = [
+    "Environment :: Console",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Topic :: System :: Filesystems",
+    "Topic :: Utilities",
+]
 dependencies = []
+
+[project.urls]
+"Repositório" = "https://github.com/jhonWesleyy/SortSafe"
+Changelog = "https://github.com/jhonWesleyy/SortSafe/blob/main/CHANGELOG.md"
+Issues = "https://github.com/jhonWesleyy/SortSafe/issues"
 
 [project.scripts]
 sortsafe = "sortsafe.cli:main"
@@ -16,7 +34,12 @@ requires = ["uv_build>=0.12.0,<0.13"]
 build-backend = "uv_build"
 
 [dependency-groups]
-dev = ["pytest>=8.0", "ruff>=0.6", "pyright>=1.1"]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+    "pyright>=1.1",
+    "pytest-cov>=7.1.0",
+]
 
 [tool.ruff]
 line-length = 100
@@ -33,4 +56,14 @@ include = ["src", "tests"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
-addopts = "-q"
+addopts = "-q --cov --cov-report=term-missing"
+
+[tool.coverage.run]
+source = ["src/sortsafe"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+# Cobertura medida na 0.3.0: 95,57%, arredondada para baixo até o múltiplo de 5.
+fail_under = 95
+exclude_also = ['if __name__ == "__main__":']

@@ -10,6 +10,7 @@
 [![uv](https://img.shields.io/badge/gerenciado%20com-uv-DE5FE9)](https://docs.astral.sh/uv/)
 [![Ruff](https://img.shields.io/badge/lint-ruff-D7FF64?logo=ruff&logoColor=black)](https://docs.astral.sh/ruff/)
 [![Pyright estrito](https://img.shields.io/badge/tipagem-pyright%20estrito-blue)](https://microsoft.github.io/pyright/)
+[![Cobertura 96%](https://img.shields.io/badge/cobertura-96%25-brightgreen)](#desenvolvimento)
 [![Sem dependências](https://img.shields.io/badge/depend%C3%AAncias-nenhuma-brightgreen)](pyproject.toml)
 
 </div>
@@ -84,7 +85,7 @@ Organizados/
 ├── Compactados/2025/01/backup.zip
 ├── Documentos/2024/03/contrato.pdf
 ├── Imagens/2024/03/ferias.jpg
-├── Outros/2025/01/instalador.dmg
+├── Instaladores/2025/01/instalador.dmg
 ├── Planilhas/2024/11/orcamento.xlsx
 ├── .sortsafe/         ← registro usado pelo desfazer
 └── sortsafe.log
@@ -113,7 +114,19 @@ Log: /caminho/para/Organizados/sortsafe.log
 - [Python 3.14](https://www.python.org/downloads/) ou superior
 - [uv](https://docs.astral.sh/uv/getting-started/installation/)
 
-### Como comando global (recomendado para uso)
+### Como comando global, sem clonar (recomendado para uso)
+
+```bash
+uv tool install git+https://github.com/jhonWesleyy/SortSafe
+```
+
+Isso instala a versão mais recente da `main`. Para fixar uma versão lançada, indique a tag:
+
+```bash
+uv tool install git+https://github.com/jhonWesleyy/SortSafe@v0.3.0
+```
+
+Também é possível instalar a partir de um clone local:
 
 ```bash
 git clone https://github.com/jhonWesleyy/SortSafe.git
@@ -195,17 +208,18 @@ A data usada é a da **última modificação** do arquivo (`mtime`), no fuso hor
 
 ## Categorias de arquivo
 
-A categoria é definida pela extensão, sem diferenciar maiúsculas de minúsculas (`FOTO.PNG` vai para `Imagens`).
+A categoria é definida pela extensão, sem diferenciar maiúsculas de minúsculas (`FOTO.PNG` vai para `Imagens`). Extensões compostas como `.tar.gz` são reconhecidas pelo fim do nome antes do último sufixo (`BACKUP.TAR.GZ` vai para `Compactados`).
 
 | Categoria | Extensões |
 |---|---|
-| `Imagens` | `.jpg` `.jpeg` `.png` `.gif` `.webp` `.bmp` `.svg` |
-| `Documentos` | `.pdf` `.doc` `.docx` `.odt` `.txt` `.rtf` |
-| `Planilhas` | `.xls` `.xlsx` `.csv` `.ods` |
-| `Apresentacoes` | `.ppt` `.pptx` `.odp` |
-| `Videos` | `.mp4` `.mkv` `.mov` `.avi` |
-| `Audio` | `.mp3` `.wav` `.flac` `.m4a` |
-| `Compactados` | `.zip` `.rar` `.7z` `.tar` |
+| `Imagens` | `.jpg` `.jpeg` `.png` `.gif` `.webp` `.bmp` `.svg` `.heic` `.heif` `.tif` `.tiff` |
+| `Documentos` | `.pdf` `.doc` `.docx` `.odt` `.txt` `.rtf` `.md` `.epub` `.pages` |
+| `Planilhas` | `.xls` `.xlsx` `.csv` `.ods` `.numbers` |
+| `Apresentacoes` | `.ppt` `.pptx` `.odp` `.key` |
+| `Videos` | `.mp4` `.mkv` `.mov` `.avi` `.webm` `.m4v` |
+| `Audio` | `.mp3` `.wav` `.flac` `.m4a` `.aac` `.ogg` `.opus` |
+| `Compactados` | `.zip` `.rar` `.7z` `.tar` `.gz` `.bz2` `.xz` `.tgz` `.tar.gz` `.tar.bz2` `.tar.xz` |
+| `Instaladores` | `.dmg` `.pkg` `.exe` `.msi` `.deb` `.rpm` `.appimage` |
 | `Outros` | qualquer outra extensão, ou arquivos sem extensão |
 
 Para mudar o nome dessas pastas ou criar as suas, use as [regras personalizadas](#regras-personalizadas).
@@ -285,7 +299,7 @@ Mover arquivos é uma operação que não perdoa erros. Estas são as regras que
    - o destino existe, mas é um arquivo.
 5. **Falhas não interrompem o lote.** Se um arquivo não puder ser movido (por exemplo, por falta de permissão), o erro é registrado no log, contado no resumo, e os demais arquivos continuam sendo processados.
 6. **Nunca perde dados em uma falha.** Se o arquivo não puder ser removido da origem (por exemplo, numa pasta só leitura), a cópia recém-criada no destino é apagada e ele continua só na origem, com a falha registrada. Só num caso extremo (essa cópia também não pode ser apagada, ou o processo é interrompido no meio da operação) ele pode ficar na origem *e* no destino — nunca em nenhum dos dois.
-7. **Links simbólicos são movidos como links**, sem copiar o conteúdo para onde apontam.
+7. **Links simbólicos para arquivos são movidos como links**, sem copiar o conteúdo para onde apontam. Links quebrados e links para pastas ficam na origem e o log registra `Ignorado (link quebrado) <caminho>` ou `Ignorado (link para pasta) <caminho>` (também no `--dry-run`); eles não entram no total nem contam como falha. Links com nome oculto continuam ignorados em silêncio, como qualquer arquivo oculto.
 8. **Não segue links simbólicos plantados no destino.** Se `sortsafe.log` for um link, a execução é recusada antes de mover qualquer arquivo; se uma subpasta de categoria (como `Documentos/`) for um link, os arquivos destinados a ela não são movidos e a falha é registrada. Assim, ninguém consegue desviar seus arquivos ou fazer o log escrever em outro arquivo.
 9. **O log não pode ser forjado por nomes de arquivo.** Caracteres de controle em nomes (como quebras de linha) são escapados (`\n`) antes de irem para o log.
 10. **Toda organização pode ser desfeita**, com as mesmas garantias: o desfazer nunca sobrescreve e não segue links simbólicos plantados no destino.
@@ -324,6 +338,8 @@ Toda execução — inclusive as simulações — acrescenta entradas em `sortsa
 *(caminhos encurtados para leitura; no log real eles são absolutos)*
 
 O log é útil para conferir uma simulação, auditar o que foi movido e encontrar o novo local de um arquivo. Falhas aparecem como `ERROR Falha ao processar ...`, com o detalhe do erro.
+
+Links simbólicos quebrados e links para pastas na origem não são movidos: o log registra `INFO Ignorado (link quebrado) ...` ou `INFO Ignorado (link para pasta) ...`, e eles não entram no `total`.
 
 Se a origem fica dentro do destino (por exemplo, `--destino ~ --origem ~/Downloads`), um arquivo cujo alvo é o próprio lugar onde ele já está não é movido nem renomeado: o log mostra `INFO Já organizado ...`, a linha `Fim:` ganha `ja_organizados=N` e o resumo da CLI mostra `N já organizados`. Isso vale também no `--dry-run` e em discos que não diferenciam maiúsculas (padrão do macOS): uma pasta `imagens` já existente conta como o lugar de `Imagens`.
 
@@ -408,8 +424,10 @@ SortSafe/
 │       ├── rules.py         # Rules e parse_rules
 │       ├── planning.py      # alvo de cada arquivo e nomes candidatos
 │       └── records.py       # formato e validação dos registros
-├── .github/workflows/
-│   └── ci.yml           # integração contínua (Linux e macOS)
+├── .github/
+│   ├── workflows/
+│   │   └── ci.yml       # integração contínua (Linux e macOS)
+│   └── dependabot.yml   # atualização mensal das actions e do uv.lock
 ├── tests/
 │   ├── domain/              # testes do núcleo puro
 │   ├── test_architecture.py # camadas e tamanho das funções
@@ -436,19 +454,21 @@ O projeto usa [uv](https://docs.astral.sh/uv/) para ambiente e dependências, [R
 ```bash
 uv sync --all-groups     # instala as ferramentas de desenvolvimento
 
-uv run pytest            # roda os testes
+uv run pytest            # roda os testes e mede a cobertura
 uv run ruff check .      # lint
 uv run ruff format .     # formatação
 uv run pyright           # checagem de tipos
 ```
 
-O mesmo conjunto (lint, formatação, tipos e testes) roda automaticamente no [GitHub Actions](.github/workflows/ci.yml) a cada push na `main` e em pull requests, no Linux (Python 3.14 e 3.15) e no macOS (Python 3.14).
+O `uv run pytest` mede a cobertura de linhas e ramos de `src/sortsafe` (com `pytest-cov`, configurado no `pyproject.toml`), mostra as linhas que faltam e falha se ela ficar abaixo de 95%, igual no seu computador e no CI.
 
-Para rodar um teste específico:
+O mesmo conjunto (lint, formatação, tipos e testes) roda automaticamente no [GitHub Actions](.github/workflows/ci.yml) a cada push na `main` e em pull requests, no Linux (Python 3.14 e 3.15) e no macOS (Python 3.14). As actions do CI são fixadas pelo SHA completo do commit (com a versão em comentário), e o [Dependabot](.github/dependabot.yml) abre, uma vez por mês, PRs para atualizá-las e para as dependências de desenvolvimento do `uv.lock`.
+
+Para rodar um teste específico (com `--no-cov`, já que um subconjunto dos testes não alcança a cobertura mínima):
 
 ```bash
-uv run pytest tests/test_organize.py::test_collision_gets_safe_suffix
-uv run pytest -k dry_run
+uv run pytest --no-cov tests/test_organize.py::test_collision_gets_safe_suffix
+uv run pytest --no-cov -k dry_run
 ```
 
 ### Convenções
@@ -463,6 +483,7 @@ uv run pytest -k dry_run
 - **A data vem da última modificação**, não da data de criação nem de metadados internos (como EXIF de fotos). Arquivos copiados de outro lugar podem ter a data da cópia.
 - **Regras só olham nome e extensão**, não data, tamanho nem conteúdo.
 - **Arquivos ocultos sempre são ignorados**; não há opção para incluí-los.
+- **Links quebrados e links para pastas não são organizados**: ficam na origem, com uma linha `Ignorado` no log. O conteúdo de uma pasta apontada por link nunca é percorrido.
 - **Testado em macOS e Linux** (pelo CI). **Windows ainda não é suportado:** a movimentação atômica depende de `os.link` sem seguir links simbólicos, recurso que o Python não oferece no Windows.
 
 ## Licença

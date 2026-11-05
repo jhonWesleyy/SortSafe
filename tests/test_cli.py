@@ -287,11 +287,11 @@ def test_version_is_consistent(
 ) -> None:
     pyproject = Path(__file__).resolve().parent.parent / "pyproject.toml"
     declared = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["version"]
-    assert declared == __version__ == "0.2.0"
+    assert declared == __version__ == "0.3.0"
     monkeypatch.setattr(sys, "argv", ["sortsafe", "--version"])
     with pytest.raises(SystemExit):
         main()
-    assert capsys.readouterr().out.strip() == "sortsafe 0.2.0"
+    assert capsys.readouterr().out.strip() == "sortsafe 0.3.0"
 
 
 @pytest.mark.parametrize("dry_run", [False, True], ids=["real", "dry-run"])

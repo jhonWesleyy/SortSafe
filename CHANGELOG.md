@@ -4,6 +4,15 @@ Todas as mudanças relevantes do SortSafe. O formato segue o [Keep a Changelog](
 
 ## [Não lançado]
 
+## [0.3.0] - 2026-11-05
+
+### Adicionado
+
+- Medição de cobertura dos testes (`pytest-cov`, linhas e ramos) em todo `uv run pytest`, com mínimo de 95%, e badge de cobertura no README.
+- Metadados do pacote no `pyproject.toml`: autor, palavras-chave, classificadores (Python 3.14 e 3.15, MIT, POSIX, macOS, Linux, console, utilitários, sistemas de arquivos) e links para o repositório, o changelog e as issues.
+- O README mostra como instalar sem clonar o repositório (`uv tool install git+https://github.com/jhonWesleyy/SortSafe`), inclusive numa versão fixa (`@v0.3.0`).
+- Dependabot (`.github/dependabot.yml`) para as actions do CI e o `uv.lock`, com atualização mensal.
+
 ### Corrigido
 
 - Quando o arquivo não pode ser removido da origem (ex.: pasta só leitura), a cópia criada no destino é apagada: antes ele ficava nos dois lugares, sem entrar no histórico do desfazer, e a execução seguinte criava `arquivo (1).ext`.
@@ -13,8 +22,15 @@ Todas as mudanças relevantes do SortSafe. O formato segue o [Keep a Changelog](
 
 ### Alterado
 
+- Links simbólicos quebrados e links para pastas na origem continuam fora da organização, mas agora o log registra `Ignorado (link quebrado) <caminho>` ou `Ignorado (link para pasta) <caminho>` (também no `--dry-run`); antes eram ignorados sem aviso. Eles não entram no total nem contam como falha.
+- Novas extensões reconhecidas: `.heic` `.heif` `.tif` `.tiff` (Imagens), `.md` `.epub` `.pages` (Documentos), `.numbers` (Planilhas), `.key` (Apresentacoes), `.webm` `.m4v` (Videos), `.aac` `.ogg` `.opus` (Audio) e `.gz` `.bz2` `.xz` `.tgz` `.tar.gz` `.tar.bz2` `.tar.xz` (Compactados), além da nova categoria **Instaladores** (`.dmg` `.pkg` `.exe` `.msi` `.deb` `.rpm` `.appimage`), que também pode ser renomeada em `[pastas]`. Arquivos dessas extensões, que antes iam para `Outros`, agora vão para essas pastas.
+- Extensões compostas (`.tar.gz`, `.tar.bz2`, `.tar.xz`) são reconhecidas pelo fim do nome, sem diferenciar maiúsculas, antes do último sufixo. Regras personalizadas continuam tendo prioridade sobre as categorias embutidas.
 - `RunSummary` ganhou o campo `already_in_place`, e o resumo da CLI mostra `N já organizados` quando há algum.
 - `sortsafe.cli.main` aceita `argv` (padrão: `sys.argv[1:]`), o que facilita chamá-la de outro código e dos testes.
+
+### Segurança
+
+- As actions do CI são fixadas pelo SHA completo do commit, em vez de tags que podem ser movidas.
 
 ## [0.2.0] - 2026-10-20
 
@@ -50,5 +66,6 @@ Todas as mudanças relevantes do SortSafe. O formato segue o [Keep a Changelog](
 - A ajuda do `--modo` descreve a estrutura que cada modo cria.
 - CI no GitHub Actions (Ruff, Pyright estrito e pytest).
 
-[Não lançado]: https://github.com/jhonWesleyy/SortSafe/compare/v0.2.0...HEAD
+[Não lançado]: https://github.com/jhonWesleyy/SortSafe/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/jhonWesleyy/SortSafe/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/jhonWesleyy/SortSafe/releases/tag/v0.2.0

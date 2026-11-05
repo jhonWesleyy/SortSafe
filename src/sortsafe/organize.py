@@ -173,9 +173,10 @@ def _log_end(run: _Run) -> None:
     )
 
 
-def _files_to_organize(source: Path, rules: Rules | None) -> tuple[list[Path], Path | None]:
+def _files_to_organize(
+    files: list[Path], source: Path, rules: Rules | None
+) -> tuple[list[Path], Path | None]:
     """Arquivos da origem a organizar e, se for o caso, o arquivo de regras mantido nela."""
-    files = list_source_files(source)
     # O arquivo de regras passado com --regras pode estar na origem; ele não é organizado.
     kept_rules = rules.path if rules and rules.path.parent == source else None
     if kept_rules:
@@ -184,7 +185,11 @@ def _files_to_organize(source: Path, rules: Rules | None) -> tuple[list[Path], P
 
 
 def _list_files(run: _Run, source: Path) -> list[Path]:
-    files, kept_rules = _files_to_organize(source, run.rules)
+    listing = list_source_files(source)
+    for path, reason in listing.ignored:
+        # Ficam na origem, sem contar no total nem como falha, inclusive no dry-run.
+        run.logger.info("Ignorado (%s) %s", reason, printable(path))
+    files, kept_rules = _files_to_organize(listing.files, source, run.rules)
     if kept_rules:
         run.logger.info("Arquivo de regras %s mantido na origem.", printable(kept_rules))
     run.total = len(files)
