@@ -6,7 +6,25 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.14"
+authors = [{ name = "Jhonatta Wesley" }]
+keywords = ["arquivos", "organizador", "cli", "downloads", "files", "organizer"]
+classifiers = [
+    "Environment :: Console",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+    "Topic :: System :: Filesystems",
+    "Topic :: Utilities",
+]
 dependencies = []
+
+[project.urls]
+"Repositório" = "https://github.com/jhonWesleyy/SortSafe"
+Changelog = "https://github.com/jhonWesleyy/SortSafe/blob/main/CHANGELOG.md"
+Issues = "https://github.com/jhonWesleyy/SortSafe/issues"
 
 [project.scripts]
 sortsafe = "sortsafe.cli:main"

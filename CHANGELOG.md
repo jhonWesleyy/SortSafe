@@ -7,6 +7,7 @@ Todas as mudanças relevantes do SortSafe. O formato segue o [Keep a Changelog](
 ### Adicionado
 
 - Medição de cobertura dos testes (`pytest-cov`, linhas e ramos) em todo `uv run pytest`, com mínimo de 95%, e badge de cobertura no README.
+- Metadados do pacote no `pyproject.toml`: autor, palavras-chave, classificadores (Python 3.14 e 3.15, MIT, POSIX, macOS, Linux, console, utilitários, sistemas de arquivos) e links para o repositório, o changelog e as issues.
 
 ### Corrigido
 
