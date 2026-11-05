@@ -66,6 +66,7 @@ class _Run:
     dry_run: bool
     logger: logging.Logger
     recorder: RunRecorder
+    total: int = 0
     moved: int = 0
     skipped: int = 0
     failed: int = 0
@@ -141,28 +142,24 @@ def _open_history(run: _Run) -> None:
         raise OrganizerError(f"Não foi possível gravar o histórico do desfazer: {exc}") from exc
 
 
-def _log_start(
-    run: _Run, source: Path, ignored_rules: Path | None, kept_rules: Path | None
-) -> None:
+def _log_start(run: _Run, source: Path, ignored_rules: Path | None) -> None:
     run.logger.info(
         "Início: origem=%s destino=%s modo=%s dry_run=%s regras=%s",
-        source,
-        run.destination,
+        printable(source),
+        printable(run.destination),
         run.mode,
         run.dry_run,
-        run.rules.path if run.rules else "nenhuma",
+        printable(run.rules.path) if run.rules else "nenhuma",
     )
     if ignored_rules:
-        run.logger.info("Regras de %s ignoradas no modo data.", ignored_rules)
-    if kept_rules:
-        run.logger.info("Arquivo de regras %s mantido na origem.", printable(kept_rules))
+        run.logger.info("Regras de %s ignoradas no modo data.", printable(ignored_rules))
 
 
-def _log_end(run: _Run, total: int) -> None:
+def _log_end(run: _Run) -> None:
     in_place = f" ja_organizados={run.already_in_place}" if run.already_in_place else ""
     run.logger.info(
         "Fim: total=%d movidos=%d simulados=%d falhas=%d%s",
-        total,
+        run.total,
         run.moved,
         run.skipped,
         run.failed,
@@ -180,6 +177,14 @@ def _files_to_organize(source: Path, rules: Rules | None) -> tuple[list[Path], P
     return files, kept_rules
 
 
+def _list_files(run: _Run, source: Path) -> list[Path]:
+    files, kept_rules = _files_to_organize(source, run.rules)
+    if kept_rules:
+        run.logger.info("Arquivo de regras %s mantido na origem.", printable(kept_rules))
+    run.total = len(files)
+    return files
+
+
 def organize(
     options: OrganizerOptions, *, on_progress: Callable[[int, int], None] | None = None
 ) -> RunSummary:
@@ -188,8 +193,6 @@ def organize(
     rules, mode, ignored_rules = _resolve_rules_and_mode(options, destination)
     destination.mkdir(parents=True, exist_ok=True)
     logger = configure_log(destination)
-    files, kept_rules = _files_to_organize(source, rules)
-    total = len(files)
     run = _Run(
         destination=destination,
         mode=mode,
@@ -198,20 +201,22 @@ def organize(
         logger=logger,
         recorder=RunRecorder(source, destination, mode),
     )
-    _log_start(run, source, ignored_rules, kept_rules)
     try:
+        _log_start(run, source, ignored_rules)
+        # Dentro do try: se a listagem falhar, o log ainda é fechado.
+        files = _list_files(run, source)
         if files and not options.dry_run:
             _open_history(run)
         for index, item in enumerate(files, start=1):
             _process_file(run, item)
             if on_progress:
-                on_progress(index, total)
+                on_progress(index, run.total)
     finally:
-        _log_end(run, total)
+        _log_end(run)
         run.recorder.close()
         close_log(logger)
     return RunSummary(
-        total=total,
+        total=run.total,
         moved=run.moved,
         skipped=run.skipped,
         failed=run.failed,

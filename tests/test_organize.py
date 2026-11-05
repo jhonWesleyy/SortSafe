@@ -1,4 +1,5 @@
 import errno
+import logging
 import os
 import re
 from datetime import datetime
@@ -533,3 +534,53 @@ def test_only_files_out_of_place_are_moved(tmp_path: Path) -> None:
     assert (result.total, result.moved, result.already_in_place, result.failed) == (2, 1, 1, 0)
     assert photo.exists()
     assert (destination / "Documentos" / "nota.txt").read_text() == "nota"
+
+
+def test_log_is_closed_when_listing_source_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source, destination = _source_with(tmp_path, "a.txt")
+    original = Path.iterdir
+
+    def fake(self: Path) -> Any:
+        if self == source.resolve():
+            raise PermissionError(errno.EACCES, "Permission denied", str(self))
+        return original(self)
+
+    # monkeypatch em vez de chmod: como root, a falta de permissão de leitura não impede listar.
+    monkeypatch.setattr(Path, "iterdir", fake)
+    with pytest.raises(PermissionError):
+        organize(OrganizerOptions(source, destination, Mode.TYPE))
+    assert logging.getLogger(f"sortsafe.{destination.resolve()}").handlers == []
+    log = (destination / "sortsafe.log").read_text(encoding="utf-8")
+    assert "Início:" in log
+    assert "Fim: total=0" in log
+    assert not (destination / ".sortsafe").exists()
+    assert (source / "a.txt").exists()
+
+
+def test_log_start_escapes_control_characters_in_paths(tmp_path: Path) -> None:
+    source, destination = tmp_path / "ori\ngem", tmp_path / "des\ntino"
+    source.mkdir()
+    rules = tmp_path / "re\ngras.toml"
+    rules.write_text(INVOICE_RULES)
+    organize(OrganizerOptions(source, destination, Mode.TYPE, rules_path=rules))
+    lines = (destination / "sortsafe.log").read_text(encoding="utf-8").splitlines()
+    start = next(line for line in lines if "Início:" in line)
+    assert "ori\\ngem" in start
+    assert "des\\ntino" in start
+    assert "re\\ngras.toml" in start
+    assert len(lines) == 2
+
+
+def test_ignored_rules_path_is_escaped_in_log(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    source.mkdir()
+    destination = tmp_path / "des\ntino"
+    destination.mkdir()
+    (destination / "sortsafe.toml").write_text(INVOICE_RULES)
+    organize(OrganizerOptions(source, destination, Mode.DATE))
+    lines = (destination / "sortsafe.log").read_text(encoding="utf-8").splitlines()
+    ignored = next(line for line in lines if "ignoradas no modo data" in line)
+    assert "des\\ntino" in ignored
+    assert len(lines) == 3

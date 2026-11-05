@@ -325,3 +325,17 @@ def test_summary_omits_already_in_place_when_zero(
     monkeypatch.setattr(sys, "argv", argv)
     assert main() == 0
     assert "já organizados" not in capsys.readouterr().out
+
+
+def test_main_accepts_argv_without_touching_sys_argv(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["sortsafe", "--modo", "invalido"])
+    source, destination = tmp_path / "source", tmp_path / "destination"
+    source.mkdir()
+    (source / "a.txt").write_text("a")
+    assert main(["--origem", str(source), "--destino", str(destination)]) == 0
+    assert (destination / "Documentos").is_dir()
+    assert main(["desfazer", "--destino", str(destination)]) == 0
+    assert (source / "a.txt").read_text() == "a"
+    assert "Desfeito: 1 arquivos devolvidos" in capsys.readouterr().out
