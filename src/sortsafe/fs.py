@@ -4,17 +4,45 @@ import contextlib
 import os
 import shutil
 import stat
+from dataclasses import dataclass
 from pathlib import Path
 
 from sortsafe.domain.planning import candidate_paths
 
 
-def list_source_files(source: Path) -> list[Path]:
-    """Arquivos não ocultos diretamente na origem, em ordem `casefold`; subpastas não entram."""
-    return sorted(
-        (p for p in source.iterdir() if p.is_file() and not p.name.startswith(".")),
-        key=lambda p: p.name.casefold(),
-    )
+@dataclass(frozen=True)
+class SourceListing:
+    """Arquivos a organizar e links ignorados (caminho, motivo), ambos em ordem `casefold`."""
+
+    files: list[Path]
+    ignored: list[tuple[Path, str]]
+
+
+def _ignored_link_reason(path: Path) -> str | None:
+    """Motivo para ignorar um link da origem que não aponta para arquivo, ou `None`."""
+    if not path.is_symlink():
+        return None
+    if not path.exists():
+        return "link quebrado"
+    return "link para pasta" if path.is_dir() else None
+
+
+def list_source_files(source: Path) -> SourceListing:
+    """Entradas não ocultas diretamente na origem; subpastas não entram.
+
+    Links para arquivos entram (são movidos como links). Links quebrados e links para pastas
+    ficam de fora, mas são devolvidos em `ignored` para o log registrar.
+    """
+    files: list[Path] = []
+    ignored: list[tuple[Path, str]] = []
+    for path in sorted(source.iterdir(), key=lambda p: p.name.casefold()):
+        if path.name.startswith("."):
+            continue
+        if reason := _ignored_link_reason(path):
+            ignored.append((path, reason))
+        elif path.is_file():
+            files.append(path)
+    return SourceListing(files, ignored)
 
 
 def collision_safe_path(path: Path, reserved: set[Path]) -> Path:

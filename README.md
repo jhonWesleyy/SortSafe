@@ -286,7 +286,7 @@ Mover arquivos é uma operação que não perdoa erros. Estas são as regras que
    - o destino existe, mas é um arquivo.
 5. **Falhas não interrompem o lote.** Se um arquivo não puder ser movido (por exemplo, por falta de permissão), o erro é registrado no log, contado no resumo, e os demais arquivos continuam sendo processados.
 6. **Nunca perde dados em uma falha.** Se o arquivo não puder ser removido da origem (por exemplo, numa pasta só leitura), a cópia recém-criada no destino é apagada e ele continua só na origem, com a falha registrada. Só num caso extremo (essa cópia também não pode ser apagada, ou o processo é interrompido no meio da operação) ele pode ficar na origem *e* no destino — nunca em nenhum dos dois.
-7. **Links simbólicos são movidos como links**, sem copiar o conteúdo para onde apontam.
+7. **Links simbólicos para arquivos são movidos como links**, sem copiar o conteúdo para onde apontam. Links quebrados e links para pastas ficam na origem e o log registra `Ignorado (link quebrado) <caminho>` ou `Ignorado (link para pasta) <caminho>` (também no `--dry-run`); eles não entram no total nem contam como falha. Links com nome oculto continuam ignorados em silêncio, como qualquer arquivo oculto.
 8. **Não segue links simbólicos plantados no destino.** Se `sortsafe.log` for um link, a execução é recusada antes de mover qualquer arquivo; se uma subpasta de categoria (como `Documentos/`) for um link, os arquivos destinados a ela não são movidos e a falha é registrada. Assim, ninguém consegue desviar seus arquivos ou fazer o log escrever em outro arquivo.
 9. **O log não pode ser forjado por nomes de arquivo.** Caracteres de controle em nomes (como quebras de linha) são escapados (`\n`) antes de irem para o log.
 10. **Toda organização pode ser desfeita**, com as mesmas garantias: o desfazer nunca sobrescreve e não segue links simbólicos plantados no destino.
@@ -325,6 +325,8 @@ Toda execução — inclusive as simulações — acrescenta entradas em `sortsa
 *(caminhos encurtados para leitura; no log real eles são absolutos)*
 
 O log é útil para conferir uma simulação, auditar o que foi movido e encontrar o novo local de um arquivo. Falhas aparecem como `ERROR Falha ao processar ...`, com o detalhe do erro.
+
+Links simbólicos quebrados e links para pastas na origem não são movidos: o log registra `INFO Ignorado (link quebrado) ...` ou `INFO Ignorado (link para pasta) ...`, e eles não entram no `total`.
 
 Se a origem fica dentro do destino (por exemplo, `--destino ~ --origem ~/Downloads`), um arquivo cujo alvo é o próprio lugar onde ele já está não é movido nem renomeado: o log mostra `INFO Já organizado ...`, a linha `Fim:` ganha `ja_organizados=N` e o resumo da CLI mostra `N já organizados`. Isso vale também no `--dry-run` e em discos que não diferenciam maiúsculas (padrão do macOS): uma pasta `imagens` já existente conta como o lugar de `Imagens`.
 
@@ -464,6 +466,7 @@ uv run pytest -k dry_run
 - **A data vem da última modificação**, não da data de criação nem de metadados internos (como EXIF de fotos). Arquivos copiados de outro lugar podem ter a data da cópia.
 - **Regras só olham nome e extensão**, não data, tamanho nem conteúdo.
 - **Arquivos ocultos sempre são ignorados**; não há opção para incluí-los.
+- **Links quebrados e links para pastas não são organizados**: ficam na origem, com uma linha `Ignorado` no log. O conteúdo de uma pasta apontada por link nunca é percorrido.
 - **Testado em macOS e Linux** (pelo CI). **Windows ainda não é suportado:** a movimentação atômica depende de `os.link` sem seguir links simbólicos, recurso que o Python não oferece no Windows.
 
 ## Licença

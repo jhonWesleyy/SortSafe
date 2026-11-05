@@ -624,3 +624,58 @@ def test_symlink_to_source_folder_is_not_in_place(tmp_path: Path) -> None:
     result = organize(OrganizerOptions(source, destination, Mode.TYPE))
     assert (result.moved, result.already_in_place, result.failed) == (0, 0, 1)
     assert photo.read_text() == "foto"
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_broken_and_folder_links_stay_in_source_and_are_logged(
+    tmp_path: Path, dry_run: bool
+) -> None:
+    source, destination = tmp_path / "source", tmp_path / "destination"
+    source.mkdir()
+    folder = tmp_path / "pasta"
+    folder.mkdir()
+    (source / "quebrado.txt").symlink_to(tmp_path / "sumiu.txt")
+    (source / "pasta-link").symlink_to(folder, target_is_directory=True)
+    (source / "a.txt").write_text("a")
+    result = organize(OrganizerOptions(source, destination, Mode.TYPE, dry_run=dry_run))
+    assert (source / "quebrado.txt").is_symlink()
+    assert (source / "pasta-link").is_symlink()
+    assert (result.total, result.failed) == (1, 0)
+    log = (destination / "sortsafe.log").read_text(encoding="utf-8")
+    src = source.resolve()
+    assert f"INFO Ignorado (link quebrado) {src}/quebrado.txt\n" in log
+    assert f"INFO Ignorado (link para pasta) {src}/pasta-link\n" in log
+    assert "Fim: total=1 " in log
+
+
+def test_ignored_link_name_is_escaped_in_log(tmp_path: Path) -> None:
+    source, destination = tmp_path / "source", tmp_path / "destination"
+    source.mkdir()
+    (source / "a\nINFO forjado").symlink_to(tmp_path / "sumiu")
+    organize(OrganizerOptions(source, destination, Mode.TYPE))
+    log = (destination / "sortsafe.log").read_text(encoding="utf-8")
+    assert "\nINFO forjado" not in log
+    assert "Ignorado (link quebrado)" in log
+
+
+def test_hidden_links_are_ignored_silently(tmp_path: Path) -> None:
+    source, destination = tmp_path / "source", tmp_path / "destination"
+    source.mkdir()
+    (source / ".quebrado").symlink_to(tmp_path / "sumiu")
+    (source / ".pasta").symlink_to(tmp_path, target_is_directory=True)
+    result = organize(OrganizerOptions(source, destination, Mode.TYPE))
+    assert result.total == 0
+    assert "Ignorado" not in (destination / "sortsafe.log").read_text(encoding="utf-8")
+
+
+def test_symlink_to_file_is_still_moved_and_counted(tmp_path: Path) -> None:
+    source, destination = tmp_path / "source", tmp_path / "destination"
+    source.mkdir()
+    real = tmp_path / "real.txt"
+    real.write_text("data")
+    (source / "link.txt").symlink_to(real)
+    (source / "quebrado.txt").symlink_to(tmp_path / "sumiu.txt")
+    result = organize(OrganizerOptions(source, destination, Mode.TYPE))
+    assert (result.total, result.moved) == (1, 1)
+    assert (destination / "Documentos" / "link.txt").is_symlink()
+    assert "Ignorado (link quebrado)" in (destination / "sortsafe.log").read_text(encoding="utf-8")
