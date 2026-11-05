@@ -9,7 +9,13 @@ from sortsafe.domain.categories import Mode
 from sortsafe.domain.errors import OrganizerError
 from sortsafe.domain.planning import target_parts
 from sortsafe.domain.rules import Rules
-from sortsafe.fs import collision_safe_path, list_source_files, make_real_dirs, move_to_free_path
+from sortsafe.fs import (
+    collision_safe_path,
+    is_same_entry,
+    list_source_files,
+    make_real_dirs,
+    move_to_free_path,
+)
 from sortsafe.history import RunRecorder
 from sortsafe.log import close_log, configure_log, printable
 from sortsafe.rules_file import find_rules
@@ -123,7 +129,7 @@ def _process_file(run: _Run, item: Path) -> None:
     """Move (ou simula) um arquivo; falhas de `OSError` são contadas sem parar o lote."""
     try:
         target = _target_for(item, run.destination, run.mode, run.rules)
-        if target == item:
+        if is_same_entry(run.destination, item, target):
             _keep_in_place(run, item)
         elif run.dry_run:
             _simulate_file(run, item, target)

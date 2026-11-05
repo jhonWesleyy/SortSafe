@@ -584,3 +584,43 @@ def test_ignored_rules_path_is_escaped_in_log(tmp_path: Path) -> None:
     ignored = next(line for line in lines if "ignoradas no modo data" in line)
     assert "des\\ntino" in ignored
     assert len(lines) == 3
+
+
+def _is_case_insensitive(folder: Path) -> bool:
+    probe = folder / "Caixa"
+    probe.touch()
+    try:
+        return (folder / "cAIXA").exists()
+    finally:
+        probe.unlink()
+
+
+@pytest.mark.parametrize("dry_run", [False, True], ids=["real", "dry-run"])
+def test_file_in_place_with_folder_in_other_case(tmp_path: Path, dry_run: bool) -> None:
+    if not _is_case_insensitive(tmp_path):
+        pytest.skip("só num disco que não diferencia maiúsculas (ex.: macOS)")
+    source, destination, photo = _photo_inside_destination(tmp_path, "imagens")
+    result = organize(OrganizerOptions(source, destination, Mode.TYPE, dry_run))
+    assert sorted(p.name for p in source.iterdir()) == ["foto.jpg"]
+    assert photo.read_text() == "foto"
+    assert (result.moved, result.skipped, result.already_in_place) == (0, 0, 1)
+
+
+def test_folder_in_other_case_is_distinct_on_case_sensitive_disk(tmp_path: Path) -> None:
+    if _is_case_insensitive(tmp_path):
+        pytest.skip("só num disco que diferencia maiúsculas")
+    source, destination, photo = _photo_inside_destination(tmp_path, "imagens")
+    result = organize(OrganizerOptions(source, destination, Mode.TYPE))
+    assert (result.moved, result.already_in_place) == (1, 0)
+    assert not photo.exists()
+    assert (destination / "Imagens" / "foto.jpg").read_text() == "foto"
+
+
+def test_symlink_to_source_folder_is_not_in_place(tmp_path: Path) -> None:
+    if _is_case_insensitive(tmp_path):
+        pytest.skip("precisa de Imagens e imagens lado a lado")
+    source, destination, photo = _photo_inside_destination(tmp_path, "imagens")
+    (destination / "Imagens").symlink_to(source, target_is_directory=True)
+    result = organize(OrganizerOptions(source, destination, Mode.TYPE))
+    assert (result.moved, result.already_in_place, result.failed) == (0, 0, 1)
+    assert photo.read_text() == "foto"

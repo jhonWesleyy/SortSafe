@@ -325,7 +325,7 @@ Toda execução — inclusive as simulações — acrescenta entradas em `sortsa
 
 O log é útil para conferir uma simulação, auditar o que foi movido e encontrar o novo local de um arquivo. Falhas aparecem como `ERROR Falha ao processar ...`, com o detalhe do erro.
 
-Se a origem fica dentro do destino (por exemplo, `--destino ~ --origem ~/Downloads`), um arquivo cujo alvo é o próprio lugar onde ele já está não é movido nem renomeado: o log mostra `INFO Já organizado ...`, a linha `Fim:` ganha `ja_organizados=N` e o resumo da CLI mostra `N já organizados`. Isso vale também no `--dry-run`.
+Se a origem fica dentro do destino (por exemplo, `--destino ~ --origem ~/Downloads`), um arquivo cujo alvo é o próprio lugar onde ele já está não é movido nem renomeado: o log mostra `INFO Já organizado ...`, a linha `Fim:` ganha `ja_organizados=N` e o resumo da CLI mostra `N já organizados`. Isso vale também no `--dry-run` e em discos que não diferenciam maiúsculas (padrão do macOS): uma pasta `imagens` já existente conta como o lugar de `Imagens`.
 
 > **Nota:** mesmo no `--dry-run`, a pasta de destino é criada (vazia, exceto pelo log), para que a simulação possa ser registrada.
 

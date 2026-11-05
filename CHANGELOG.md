@@ -7,7 +7,7 @@ Todas as mudanças relevantes do SortSafe. O formato segue o [Keep a Changelog](
 ### Corrigido
 
 - Quando o arquivo não pode ser removido da origem (ex.: pasta só leitura), a cópia criada no destino é apagada: antes ele ficava nos dois lugares, sem entrar no histórico do desfazer, e a execução seguinte criava `arquivo (1).ext`.
-- Com a origem dentro do destino (ex.: `--origem D/Imagens --destino D --modo tipo`), um arquivo que já está no lugar certo não é mais renomeado para `foto (1).jpg` nem contado como movido; o log registra `Já organizado`. O `--dry-run` se comporta igual.
+- Com a origem dentro do destino (ex.: `--origem D/Imagens --destino D --modo tipo`), um arquivo que já está no lugar certo não é mais renomeado para `foto (1).jpg` nem contado como movido; o log registra `Já organizado`. O `--dry-run` se comporta igual. Em discos que não diferenciam maiúsculas (padrão do macOS), uma pasta `imagens` também conta como o lugar de `Imagens`.
 - O log é fechado mesmo quando a listagem da pasta de origem falha (ex.: sem permissão de leitura).
 - A linha `Início:` do log e o aviso de regras ignoradas no modo data escapam caracteres de controle nos caminhos da origem, do destino e das regras, como as demais linhas.
 

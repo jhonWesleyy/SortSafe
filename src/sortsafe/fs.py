@@ -57,6 +57,24 @@ def check_real_dirs(destination: Path, folder: Path) -> None:
             )
 
 
+def is_same_entry(destination: Path, item: Path, target: Path) -> bool:
+    """Diz se o alvo é o próprio arquivo, inclusive em discos que ignoram maiúsculas.
+
+    Num disco que não diferencia maiúsculas (padrão do macOS), `D/imagens/foto.jpg` e
+    `D/Imagens/foto.jpg` são o mesmo arquivo. Por isso compara a pasta pela identidade no
+    disco, com `lstat` e exigindo pastas reais abaixo do destino, para um link não contar.
+    """
+    if target == item:
+        return True
+    if target.name != item.name:
+        return False
+    try:
+        check_real_dirs(destination, target.parent)
+        return os.path.samestat(os.lstat(target.parent), os.lstat(item.parent))
+    except OSError:
+        return False
+
+
 def _copy_exclusive(source: Path, target: Path) -> None:
     if source.is_symlink():
         os.symlink(os.readlink(source), target)
