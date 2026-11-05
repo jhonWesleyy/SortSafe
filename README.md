@@ -412,8 +412,10 @@ SortSafe/
 │       ├── rules.py         # Rules e parse_rules
 │       ├── planning.py      # alvo de cada arquivo e nomes candidatos
 │       └── records.py       # formato e validação dos registros
-├── .github/workflows/
-│   └── ci.yml           # integração contínua (Linux e macOS)
+├── .github/
+│   ├── workflows/
+│   │   └── ci.yml       # integração contínua (Linux e macOS)
+│   └── dependabot.yml   # atualização mensal das actions e do uv.lock
 ├── tests/
 │   ├── domain/              # testes do núcleo puro
 │   ├── test_architecture.py # camadas e tamanho das funções
@@ -448,7 +450,7 @@ uv run pyright           # checagem de tipos
 
 O `uv run pytest` mede a cobertura de linhas e ramos de `src/sortsafe` (com `pytest-cov`, configurado no `pyproject.toml`), mostra as linhas que faltam e falha se ela ficar abaixo de 95%, igual no seu computador e no CI.
 
-O mesmo conjunto (lint, formatação, tipos e testes) roda automaticamente no [GitHub Actions](.github/workflows/ci.yml) a cada push na `main` e em pull requests, no Linux (Python 3.14 e 3.15) e no macOS (Python 3.14).
+O mesmo conjunto (lint, formatação, tipos e testes) roda automaticamente no [GitHub Actions](.github/workflows/ci.yml) a cada push na `main` e em pull requests, no Linux (Python 3.14 e 3.15) e no macOS (Python 3.14). As actions do CI são fixadas pelo SHA completo do commit (com a versão em comentário), e o [Dependabot](.github/dependabot.yml) abre, uma vez por mês, PRs para atualizá-las e para as dependências de desenvolvimento do `uv.lock`.
 
 Para rodar um teste específico (com `--no-cov`, já que um subconjunto dos testes não alcança a cobertura mínima):
 

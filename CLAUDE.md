@@ -25,7 +25,7 @@ uv run pyright
 uv run sortsafe --help
 ```
 
-O CI (`.github/workflows/ci.yml`) roda esses mesmos comandos a cada push na `main` e em PRs, em Ubuntu (Python 3.14 e 3.15) e macOS (3.14); `uv sync --locked` falha se o `uv.lock` estiver desatualizado.
+O CI (`.github/workflows/ci.yml`) roda esses mesmos comandos a cada push na `main` e em PRs, em Ubuntu (Python 3.14 e 3.15) e macOS (3.14); `uv sync --locked` falha se o `uv.lock` estiver desatualizado. As actions são fixadas pelo SHA completo do commit, com a versão em comentário (`actions/checkout@<sha>  # v7`); nunca invente um SHA, obtenha-o com `git ls-remote`. O `.github/dependabot.yml` atualiza mensalmente `github-actions` e `uv` (no máximo 5 PRs abertos por ecossistema).
 
 O pytest já usa `pythonpath = ["src"]`, então os testes importam `sortsafe` sem instalação. O `addopts` liga o `pytest-cov` (`--cov --cov-report=term-missing`); `[tool.coverage.*]` mede `src/sortsafe` com ramos, exclui o bloco `if __name__ == "__main__"` e tem `fail_under = 95` (a medida arredondada para baixo ao múltiplo de 5). Ao mudar o número, atualize também o badge de cobertura do README.
 
