@@ -35,7 +35,19 @@ def test_name_and_extension_must_both_match() -> None:
 def test_compound_extension_ignores_case() -> None:
     rules = parse_rules(_rules({"pasta": "C", "extensoes": ".tar.gz"}), RULES_PATH)
     assert rules.folder_for("Backup.TAR.GZ") == ("C",)
-    assert rules.folder_for(".tar.gz") == ("Outros",)
+    # Sem nome antes da extensão a regra não casa; ".tar.gz" vira nome ".tar" + sufixo ".gz".
+    assert rules.folder_for(".tar.gz") == ("Compactados",)
+
+
+def test_custom_compound_rule_beats_builtin_category() -> None:
+    rules = parse_rules(_rules({"pasta": "Backups", "extensoes": ".tar.gz"}), RULES_PATH)
+    assert rules.folder_for("dados.tar.gz") == ("Backups",)
+    assert rules.folder_for("dados.tar.xz") == ("Compactados",)
+
+
+def test_installers_category_is_accepted_in_folders() -> None:
+    rules = parse_rules({"versao": 1, "pastas": {"Instaladores": "Apps"}}, RULES_PATH)
+    assert rules.folder_for("app.dmg") == ("Apps",)
 
 
 def test_builtin_category_can_be_renamed() -> None:

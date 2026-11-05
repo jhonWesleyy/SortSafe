@@ -13,6 +13,8 @@ Todas as mudanças relevantes do SortSafe. O formato segue o [Keep a Changelog](
 
 ### Alterado
 
+- Novas extensões reconhecidas: `.heic` `.heif` `.tif` `.tiff` (Imagens), `.md` `.epub` `.pages` (Documentos), `.numbers` (Planilhas), `.key` (Apresentacoes), `.webm` `.m4v` (Videos), `.aac` `.ogg` `.opus` (Audio) e `.gz` `.bz2` `.xz` `.tgz` `.tar.gz` `.tar.bz2` `.tar.xz` (Compactados), além da nova categoria **Instaladores** (`.dmg` `.pkg` `.exe` `.msi` `.deb` `.rpm` `.appimage`), que também pode ser renomeada em `[pastas]`. Arquivos dessas extensões, que antes iam para `Outros`, agora vão para essas pastas.
+- Extensões compostas (`.tar.gz`, `.tar.bz2`, `.tar.xz`) são reconhecidas pelo fim do nome, sem diferenciar maiúsculas, antes do último sufixo. Regras personalizadas continuam tendo prioridade sobre as categorias embutidas.
 - `RunSummary` ganhou o campo `already_in_place`, e o resumo da CLI mostra `N já organizados` quando há algum.
 - `sortsafe.cli.main` aceita `argv` (padrão: `sys.argv[1:]`), o que facilita chamá-la de outro código e dos testes.
 

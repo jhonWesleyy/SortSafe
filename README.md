@@ -84,7 +84,7 @@ Organizados/
 ├── Compactados/2025/01/backup.zip
 ├── Documentos/2024/03/contrato.pdf
 ├── Imagens/2024/03/ferias.jpg
-├── Outros/2025/01/instalador.dmg
+├── Instaladores/2025/01/instalador.dmg
 ├── Planilhas/2024/11/orcamento.xlsx
 ├── .sortsafe/         ← registro usado pelo desfazer
 └── sortsafe.log
@@ -195,17 +195,18 @@ A data usada é a da **última modificação** do arquivo (`mtime`), no fuso hor
 
 ## Categorias de arquivo
 
-A categoria é definida pela extensão, sem diferenciar maiúsculas de minúsculas (`FOTO.PNG` vai para `Imagens`).
+A categoria é definida pela extensão, sem diferenciar maiúsculas de minúsculas (`FOTO.PNG` vai para `Imagens`). Extensões compostas como `.tar.gz` são reconhecidas pelo fim do nome antes do último sufixo (`BACKUP.TAR.GZ` vai para `Compactados`).
 
 | Categoria | Extensões |
 |---|---|
-| `Imagens` | `.jpg` `.jpeg` `.png` `.gif` `.webp` `.bmp` `.svg` |
-| `Documentos` | `.pdf` `.doc` `.docx` `.odt` `.txt` `.rtf` |
-| `Planilhas` | `.xls` `.xlsx` `.csv` `.ods` |
-| `Apresentacoes` | `.ppt` `.pptx` `.odp` |
-| `Videos` | `.mp4` `.mkv` `.mov` `.avi` |
-| `Audio` | `.mp3` `.wav` `.flac` `.m4a` |
-| `Compactados` | `.zip` `.rar` `.7z` `.tar` |
+| `Imagens` | `.jpg` `.jpeg` `.png` `.gif` `.webp` `.bmp` `.svg` `.heic` `.heif` `.tif` `.tiff` |
+| `Documentos` | `.pdf` `.doc` `.docx` `.odt` `.txt` `.rtf` `.md` `.epub` `.pages` |
+| `Planilhas` | `.xls` `.xlsx` `.csv` `.ods` `.numbers` |
+| `Apresentacoes` | `.ppt` `.pptx` `.odp` `.key` |
+| `Videos` | `.mp4` `.mkv` `.mov` `.avi` `.webm` `.m4v` |
+| `Audio` | `.mp3` `.wav` `.flac` `.m4a` `.aac` `.ogg` `.opus` |
+| `Compactados` | `.zip` `.rar` `.7z` `.tar` `.gz` `.bz2` `.xz` `.tgz` `.tar.gz` `.tar.bz2` `.tar.xz` |
+| `Instaladores` | `.dmg` `.pkg` `.exe` `.msi` `.deb` `.rpm` `.appimage` |
 | `Outros` | qualquer outra extensão, ou arquivos sem extensão |
 
 Para mudar o nome dessas pastas ou criar as suas, use as [regras personalizadas](#regras-personalizadas).

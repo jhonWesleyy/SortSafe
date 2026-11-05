@@ -6,12 +6,18 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
-from sortsafe.domain.categories import EXTENSION_TYPES, OTHER, Mode, category_for
+from sortsafe.domain.categories import (
+    COMPOUND_EXTENSION_TYPES,
+    EXTENSION_TYPES,
+    OTHER,
+    Mode,
+    category_for,
+)
 from sortsafe.domain.errors import OrganizerError
 
 TOP_KEYS = {"versao", "modo", "pastas", "regras"}
 RULE_KEYS = {"pasta", "nome", "extensoes"}
-CATEGORIES = set(EXTENSION_TYPES.values()) | {OTHER}
+CATEGORIES = set(EXTENSION_TYPES.values()) | set(COMPOUND_EXTENSION_TYPES.values()) | {OTHER}
 
 
 def _fold(text: str) -> str:
